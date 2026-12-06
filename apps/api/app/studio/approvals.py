@@ -20,10 +20,11 @@ from app.studio.models import (
     StudioAssetVersion,
     StudioBible,
     StudioPromptArtifact,
+    StudioShotPackage,
     StudioPromptReview,
 )
 
-ARTIFACT_TYPES = ("ASSET_VERSION", "PROMPT_ARTIFACT", "BIBLE_VERSION", "AGENT_ARTIFACT", "EXTERNAL_ARTIFACT")
+ARTIFACT_TYPES = ("ASSET_VERSION", "PROMPT_ARTIFACT", "BIBLE_VERSION", "AGENT_ARTIFACT", "SHOT_PACKAGE", "EXTERNAL_ARTIFACT")
 
 
 def _artifact(s: Session, p: Principal, artifact_type: str, version_id: str) -> tuple[str, str, str]:
@@ -38,6 +39,9 @@ def _artifact(s: Session, p: Principal, artifact_type: str, version_id: str) -> 
     if artifact_type == "BIBLE_VERSION":
         bible = get_scoped(s, StudioBible, p, version_id, "BIBLE_NOT_FOUND")
         return bible.id, bible.content_hash, bible.created_by
+    if artifact_type == "SHOT_PACKAGE":
+        pkg = get_scoped(s, StudioShotPackage, p, version_id, "SHOT_PACKAGE_NOT_FOUND")
+        return pkg.id, pkg.content_hash, pkg.created_by
     if artifact_type == "AGENT_ARTIFACT":
         art = get_scoped(s, StudioArtifact, p, version_id, "ARTIFACT_NOT_FOUND")
         return art.id, art.content_hash, art.created_by

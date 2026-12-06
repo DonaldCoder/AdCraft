@@ -53,4 +53,18 @@ describe("Studio pages", () => {
     render(<MemoryRouter initialEntries={["/llm"]}><StudioRoutes /></MemoryRouter>);
     expect(await screen.findByText(/OPENROUTER_API_KEY（未配置）/)).toBeTruthy();
   });
+
+  it("shows shots with exact pinned references and blocked compile checks", async () => {
+    mockFetch({
+      "/campaigns/c1/scenes": [{ id: "s1", scene_code: "S1", sequence: 1, beat: "open", conflict: "c", stakes: "s", turn: "t" }],
+      "/campaigns/c1/shots": [{ id: "h1", shot_code: "SH-002", sequence: 1, duration_ms: 2500, aspect: "9:16",
+        package: { id: "p1", version_no: 1, content_hash: "h", content: { framing: "m", references: [] },
+          bundle: { bundle_hash: "b", refs: [{ role: "label", asset_code: "PV-001", version_no: 2, panel_code: "LABEL-L0", newer_version_exists: true }] }, g2: { approval_request_id: "a", status: "APPROVED" } },
+        compile: { id: "k", status: "BLOCKED", blocking_checks: [{ check: "RIGHTS_NOT_CLEARED", index: 3, detail: [] }], prompt_artifact_id: null, bundle_hash: "b" } }],
+    });
+    render(<MemoryRouter initialEntries={["/campaigns/c1/shots"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/PV-001 v2 LABEL-L0/)).toBeTruthy();
+    expect(screen.getByText(/阻断：RIGHTS_NOT_CLEARED/)).toBeTruthy();
+    expect(screen.queryByText("提交 G3")).toBeNull();
+  });
 });

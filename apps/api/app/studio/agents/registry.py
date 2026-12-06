@@ -49,7 +49,7 @@ AGENTS: dict[str, tuple[str, str, dict[str, list[str]], str]] = {
     "A7": ("Action & Performance Director", "ON_DEMAND", {"ACTION": ["ActionBlueprint", "MotionReferencePlan"]},
            "Plan actions and product interaction from locked assets."),
     "A8": ("Cinematography & Storyboard", "WORKFLOW_TRIGGERED", {
-        "STORYBOARD": ["Storyboard", "ShotReferenceMap", "ShotPackage"]},
+        "STORYBOARD": ["Storyboard", "ShotReferenceMap", "ShotPackageSet"]},
      "Produce the storyboard, shot reference map and shot packages from locked assets."),
     "A9": ("Continuity & Quality Supervisor", "QUALITY_GATE", {
         "QA": ["QAReport", "ContinuityReport", "ReworkPlan"]},
