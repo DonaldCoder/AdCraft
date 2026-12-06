@@ -64,8 +64,7 @@ export function PipelinePage() {
               <tr key={t.id}><td><Link to={`/studio/agent-tasks/${t.id}`}>{t.task_type}</Link></td><td>{t.agent_id}</td><td>{t.status}</td><td>{t.last_error_code ?? "-"}</td>
                 <td>{["FAILED", "CONTRACT_FAILED", "WAITING_INPUT", "DEAD_LETTER"].includes(t.status) && <button onClick={() => act(() => studioApi.retryTask(t.id))}>重试</button>}</td></tr>
             ))}</tbody></table>
-          <Link to={`/studio/campaigns/${campaignId}/treatments`}>选择 Treatment</Link>{" · "}
-          <Link to={`/studio/campaigns/${campaignId}/shots`}>镜头与 Prompt</Link>
+          <Link to={`/studio/campaigns/${campaignId}/treatments`}>选择 Treatment</Link>
         </>
       )}</Async>
     </section>
@@ -131,44 +130,6 @@ export function LlmSettingsPage() {
         ))}
         <button type="submit">保存配置</button>
       </form>
-    </section>
-  );
-}
-
-export function ShotsPage() {
-  const { campaignId = "" } = useParams();
-  const r = useLoad(async () => ({ scenes: await studioApi.scenes(campaignId), shots: await studioApi.shots(campaignId) }), [campaignId]);
-  const [msg, setMsg] = useState("");
-  const act = async (fn: () => Promise<unknown>) => {
-    try { await fn(); setMsg(""); r.reload(); } catch (e) { setMsg((e as Error).message); }
-  };
-  return (
-    <section><h1>镜头与 Prompt</h1>
-      {msg && <p role="alert">{msg}</p>}
-      <button onClick={() => act(() => studioApi.startShots(campaignId))}>开始镜头规划</button>
-      <Async r={r}>{({ scenes, shots }) => (
-        <>
-          <h2>场景（Beat / Conflict / Stakes / Turn）</h2>
-          {scenes.length === 0 ? <p>尚无场景；资产锁定后点击“开始镜头规划”。</p> : (
-            <table><thead><tr><th>场景</th><th>Beat</th><th>Conflict</th><th>Stakes</th><th>Turn</th></tr></thead>
-              <tbody>{scenes.map((x) => <tr key={x.id}><td>{x.scene_code}</td><td>{x.beat}</td><td>{x.conflict}</td><td>{x.stakes}</td><td>{x.turn}</td></tr>)}</tbody></table>
-          )}
-          <h2>镜头（共 {(shots.reduce((n, x) => n + x.duration_ms, 0) / 1000).toFixed(1)} 秒）</h2>
-          <table><thead><tr><th>镜头</th><th>时长</th><th>比例</th><th>引用（精确版本）</th><th>G2</th><th>编译</th><th>操作</th></tr></thead>
-            <tbody>{shots.map((x) => (
-              <tr key={x.id}><td>{x.shot_code}</td><td>{x.duration_ms / 1000}s</td><td>{x.aspect}</td>
-                <td>{x.package?.bundle ? x.package.bundle.refs.map((f) => `${f.asset_code} v${f.version_no} ${f.panel_code}`).join(", ") : "未解析"}</td>
-                <td>{x.package?.g2?.status ?? "-"}</td>
-                <td>{x.compile ? (x.compile.status === "COMPILED" ? "已编译" : `阻断：${x.compile.blocking_checks.map((c) => c.check).join(", ")}`) : "-"}</td>
-                <td>{x.package && <>
-                  <button onClick={() => act(() => studioApi.resolveShot(x.package!.id))}>解析引用</button>
-                  <button onClick={() => act(() => studioApi.requestG2(x.package!.id))}>提交 G2</button>
-                  <button onClick={() => act(() => studioApi.compileShot(x.package!.id))}>编译 Prompt</button>
-                  {x.compile?.status === "COMPILED" && <button onClick={() => act(() => studioApi.requestG3(x.compile!.id))}>提交 G3</button>}
-                </>}</td></tr>
-            ))}</tbody></table>
-        </>
-      )}</Async>
     </section>
   );
 }

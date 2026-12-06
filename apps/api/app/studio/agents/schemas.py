@@ -52,8 +52,7 @@ ARTIFACT_SCHEMAS: dict[str, dict[str, Any]] = {
     "ClaimRegister": _obj(["claims"], {"claims": {"type": "array", "items": _obj(
         ["claim_id", "text", "status", "fact_ids"],
         {"claim_id": _s, "text": _s, "status": {"enum": ["PROPOSED", "UNKNOWN"]}, "fact_ids": _sl})}}),
-    "ProductStateDictionary": _obj(["states"], {"states": {"type": "array", "minItems": 1, "items": _obj(
-        ["state_id"], {"state_id": _s, "transitions": {"type": "array", "items": _obj(["action_id", "to"], {"action_id": _s, "to": _s})}})}}),
+    "ProductStateDictionary": _obj(["states"], {"states": {"type": "array", "minItems": 1}}),
     "AudienceBible": _obj(["segments", "motivations", "pain_points"], {"segments": {"type": "array", "minItems": 1}, "motivations": _sl, "pain_points": _sl}),
     "InsightEvidence": _obj(["insights"], {"insights": {"type": "array", "items": _obj(
         ["insight", "evidence", "confidence"], {"insight": _s, "evidence": {"type": "array", "minItems": 1},
@@ -61,9 +60,7 @@ ARTIFACT_SCHEMAS: dict[str, dict[str, Any]] = {
     "ResearchEvaluation": _obj(["evidence_gaps", "conflicts", "unknowns_kept_unknown", "constraints_for_creative"],
                                {"evidence_gaps": _sl, "conflicts": _sl, "unknowns_kept_unknown": _sl, "constraints_for_creative": _sl}),
     "TreatmentCollection": _obj(["treatments"], {"treatments": {"type": "array", "minItems": 3, "maxItems": 3, "items": _TREATMENT}}),
-    "ScriptCollection": _obj(["scripts"], {"scripts": {"type": "array", "minItems": 1, "items": _obj(
-        ["treatment_id", "scenes"], {"treatment_id": _s, "scenes": {"type": "array", "minItems": 1, "items": _obj(
-            ["scene_code", "beat", "conflict", "stakes", "turn"], {k: _s for k in ("scene_code", "beat", "conflict", "stakes", "turn")})}})}}),
+    "ScriptCollection": _obj(["scripts"], {"scripts": {"type": "array", "minItems": 1}}),
     "CreativeShotList": _obj(["shots"], {"shots": {"type": "array", "minItems": 1}}),
     "CreativeDecisionPack": _obj(
         ["scores", "recommended_treatment_id", "rationale", "risks"],
@@ -87,24 +84,11 @@ ARTIFACT_SCHEMAS: dict[str, dict[str, Any]] = {
     "MaterialStateAtlasPlan": _obj(["states"], {"states": {"type": "array", "minItems": 3, "maxItems": 3, "items": _obj(
         ["state_kind", "description"], {"state_kind": {"enum": ["EXTRUDED", "SPREAD", "THIN_LAYER"]}, "description": _s})}}),
     "LabelManifest": _obj(["label_source", "regions"], {"label_source": {"const": "L0"}, "regions": {"type": "array"}}),
-    "ActionBlueprint": _obj(["shots"], {"shots": {"type": "array", "minItems": 1, "items": _obj(
-        ["shot_code", "action_id", "product_state_from", "product_state_to", "description"],
-        {k: _s for k in ("shot_code", "action_id", "product_state_from", "product_state_to", "description")})}}),
+    "ActionBlueprint": _obj(["shots"], {"shots": {"type": "array", "minItems": 1}}),
     "MotionReferencePlan": _obj(["references"], {"references": {"type": "array"}}),
-    "Storyboard": _obj(["shots"], {"shots": {"type": "array", "minItems": 1, "items": _obj(
-        ["shot_code", "scene_code", "duration_s", "framing", "description"],
-        {"shot_code": _s, "scene_code": _s, "duration_s": {"type": "number", "exclusiveMinimum": 0}, "framing": _s, "description": _s})}}),
-    "ShotReferenceMap": _obj(["shots"], {"shots": {"type": "array", "minItems": 1, "items": _obj(
-        ["shot_code", "references"], {"shot_code": _s, "references": {"type": "array", "minItems": 1, "items": _obj(
-            ["role", "asset_version_id", "panel_code"], {"role": _s, "asset_version_id": _s, "panel_code": _s})}})}}),
-    "ShotPackageSet": _obj(["packages"], {"packages": {"type": "array", "minItems": 1, "items": _obj(
-        ["shot_code", "duration_s", "aspect", "camera", "action", "references", "claims", "subtitle", "ui_text", "audio", "label"],
-        {"shot_code": _s, "duration_s": {"type": "number", "exclusiveMinimum": 0}, "aspect": _s, "camera": {"type": "object"},
-         "action": _obj(["action_id", "product_state_from", "product_state_to"], {k: _s for k in ("action_id", "product_state_from", "product_state_to")}),
-         "references": {"type": "array", "items": _obj(["role", "asset_version_id", "panel_code"], {k: _s for k in ("role", "asset_version_id", "panel_code")})},
-         "claims": _sl, "subtitle": _obj(["lang", "text"], {"lang": _s, "text": _s}), "ui_text": _obj(["lang", "text"], {"lang": _s, "text": _s}),
-         "audio": _obj(["dialogue", "voice_over"], {"dialogue": {"type": "boolean"}, "voice_over": {"type": "boolean"}}),
-         "label": _obj(["visible", "source"], {"visible": {"type": "boolean"}, "source": _s})})}}),
+    "Storyboard": _obj(["shots"], {"shots": {"type": "array", "minItems": 1}}),
+    "ShotReferenceMap": _obj(["shots"], {"shots": {"type": "array", "minItems": 1}}),
+    "ShotPackage": _obj(["shot_id", "duration_s", "references"], {"shot_id": _s, "duration_s": {"type": "number", "exclusiveMinimum": 0}, "references": {"type": "array"}}),
     "QAReport": _obj(["findings", "verdict"], {"findings": {"type": "array"}, "verdict": {"enum": ["PASS", "FAIL"]}}),
     "ContinuityReport": _obj(["dimensions"], {"dimensions": {"type": "array"}}),
     "ReworkPlan": _obj(["targets"], {"targets": {"type": "array"}}),
