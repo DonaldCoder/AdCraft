@@ -71,3 +71,21 @@ def create_workspace(s: Session, user_id: str, *, workspace_name: str, slug: str
     s.add(StudioMember(id=d.new_id(), workspace_id=ws.id, user_id=user_id, role="OWNER", status="ACTIVE", created_at=now, updated_at=now))
     audit(s, None, "workspace.create", "workspace", ws.id, {"owner": user_id}, workspace_id=ws.id)
     return {"workspace_id": ws.id, "role": "OWNER"}
+
+
+ORCHESTRATOR_EMAIL = "orchestrator@studio.local"
+
+
+def service_principal(s: Session, workspace_id: str) -> Principal:
+    """The Orchestrator's own SERVICE identity (SYSTEM role, no token), so agent output never counts as a human's."""
+
+    user = s.scalar(select(StudioUser).where(StudioUser.email == ORCHESTRATOR_EMAIL))
+    now = d.now_iso()
+    if user is None:
+        user = StudioUser(id=d.new_id(), email=ORCHESTRATOR_EMAIL, display_name="Orchestrator", kind="SERVICE", created_at=now, updated_at=now)
+        s.add(user)
+        s.flush()
+    if s.scalar(select(StudioMember).where(StudioMember.workspace_id == workspace_id, StudioMember.user_id == user.id)) is None:
+        s.add(StudioMember(id=d.new_id(), workspace_id=workspace_id, user_id=user.id, role="SYSTEM", status="ACTIVE", created_at=now, updated_at=now))
+        s.flush()
+    return Principal(user.id, workspace_id, "SYSTEM")

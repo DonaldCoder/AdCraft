@@ -394,3 +394,173 @@ class StudioIdempotency(Base):
     request_hash: Mapped[str] = mapped_column(Text, nullable=False)
     response_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+# ---------------------------------------------------------------- m2: agents
+AGENT_TASK_STATUSES = (
+    "CREATED", "READY", "DISPATCHED", "RUNNING", "SUCCEEDED", "WAITING_INPUT", "RETRY_WAIT", "FAILED",
+    "CONTRACT_FAILED", "CANCEL_REQUESTED", "CANCELLED", "DEAD_LETTER",
+)
+AGENT_RUN_STATUSES = ("QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "TIMED_OUT", "CANCELLED")
+
+
+class StudioAgentDefinition(_Stamped, Base):
+    """Global, immutable-per-version Agent Registry entry (A0-A9)."""
+
+    __tablename__ = "studio_agent_definitions"
+    agent_id: Mapped[str] = mapped_column(Text, nullable=False)
+    version: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="ACTIVE")
+    activation: Mapped[str] = mapped_column(Text, nullable=False)
+    prompt_text: Mapped[str] = mapped_column(Text, nullable=False)
+    prompt_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    input_schema_json: Mapped[str] = mapped_column(Text, nullable=False)
+    output_schema_json: Mapped[str] = mapped_column(Text, nullable=False)
+    produces_json: Mapped[str] = mapped_column(Text, nullable=False)
+    tools_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    permissions_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    limits_json: Mapped[str] = mapped_column(Text, nullable=False)
+    model_config_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    eval_set_version: Mapped[str] = mapped_column(Text, nullable=False, default="none")
+    definition_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("agent_id", "version", name="uq_studio_agent_def"),
+        CheckConstraint(_in("status", ("DRAFT", "TESTING", "ACTIVE", "DEPRECATED", "DISABLED")), name="ck_studio_agent_def_status"),
+        CheckConstraint(_in("activation", ("ALWAYS_AVAILABLE", "WORKFLOW_TRIGGERED", "ON_DEMAND", "QUALITY_GATE", "HUMAN_ONLY")), name="ck_studio_agent_def_activation"),
+    )
+
+
+class StudioAgentBinding(_Stamped, Base):
+    """A Campaign pins one definition version per agent; it never moves mid-run."""
+
+    __tablename__ = "studio_agent_bindings"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    agent_id: Mapped[str] = mapped_column(Text, nullable=False)
+    agent_version: Mapped[str] = mapped_column(Text, nullable=False)
+    definition_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    enabled: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    __table_args__ = (UniqueConstraint("campaign_id", "agent_id", name="uq_studio_agent_binding"),)
+
+
+class StudioArtifact(_Stamped, Base):
+    """Immutable structured output of an agent or a human; downstream work pins (id, content_hash)."""
+
+    __tablename__ = "studio_artifacts"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    artifact_type: Mapped[str] = mapped_column(Text, nullable=False)
+    schema_version: Mapped[str] = mapped_column(Text, nullable=False)
+    content_json: Mapped[str] = mapped_column(Text, nullable=False)
+    input_refs_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    task_id: Mapped[str | None] = mapped_column(Text)
+    run_id: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (Index("ix_studio_artifacts_campaign", "campaign_id", "artifact_type"),)
+
+
+class StudioAgentTask(_Stamped, Base):
+    __tablename__ = "studio_agent_tasks"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    agent_id: Mapped[str] = mapped_column(Text, nullable=False)
+    agent_version: Mapped[str] = mapped_column(Text, nullable=False)
+    task_type: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="CREATED")
+    params_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    input_refs_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    output_refs_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    parent_task_id: Mapped[str | None] = mapped_column(Text)
+    workflow_id: Mapped[str | None] = mapped_column(Text)
+    stage: Mapped[str | None] = mapped_column(Text)
+    last_error_code: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "idempotency_key", name="uq_studio_agent_task_idem"),
+        CheckConstraint(_in("status", AGENT_TASK_STATUSES), name="ck_studio_agent_task_status"),
+        Index("ix_studio_agent_tasks_campaign", "campaign_id", "status"),
+    )
+
+
+class StudioTaskDependency(_Stamped, Base):
+    __tablename__ = "studio_agent_task_deps"
+    task_id: Mapped[str] = mapped_column(ForeignKey("studio_agent_tasks.id"), nullable=False)
+    depends_on_task_id: Mapped[str] = mapped_column(ForeignKey("studio_agent_tasks.id"), nullable=False)
+    requires_gate: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (UniqueConstraint("task_id", "depends_on_task_id", "requires_gate", name="uq_studio_task_dep"),)
+
+
+class StudioAgentRun(_Stamped, Base):
+    __tablename__ = "studio_agent_runs"
+    task_id: Mapped[str] = mapped_column(ForeignKey("studio_agent_tasks.id"), nullable=False)
+    attempt_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="QUEUED")
+    model_profile_id: Mapped[str | None] = mapped_column(Text)
+    context_pack_hash: Mapped[str | None] = mapped_column(Text)
+    usage_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    cost_fen: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_code: Mapped[str | None] = mapped_column(Text)
+    error_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    trace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    started_at: Mapped[str | None] = mapped_column(Text)
+    finished_at: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("task_id", "attempt_no", name="uq_studio_agent_run_attempt"),
+        CheckConstraint(_in("status", AGENT_RUN_STATUSES), name="ck_studio_agent_run_status"),
+    )
+
+
+class StudioLlmProfile(_Stamped, Base):
+    """OpenAI-compatible model profile. Only a secret *reference* (env var name) is stored, never the key."""
+
+    __tablename__ = "studio_llm_profiles"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    preset: Mapped[str] = mapped_column(Text, nullable=False)
+    base_url: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    secret_ref: Mapped[str | None] = mapped_column(Text)
+    params_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    data_policy: Mapped[str] = mapped_column(Text, nullable=False, default="THIRD_PARTY_RELAY_ACKNOWLEDGED")
+    price_in_fen_per_mtok: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    price_out_fen_per_mtok: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    capabilities_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    is_workspace_default: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    fallback_profile_id: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="ACTIVE")
+    __table_args__ = (UniqueConstraint("workspace_id", "name", name="uq_studio_llm_profile_name"),)
+
+
+class StudioLlmCall(_Stamped, Base):
+    """Append-only usage ledger; request_key makes a retried call replay instead of re-billing."""
+
+    __tablename__ = "studio_llm_calls"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    request_key: Mapped[str] = mapped_column(Text, nullable=False)
+    run_id: Mapped[str | None] = mapped_column(Text)
+    profile_id: Mapped[str] = mapped_column(Text, nullable=False)
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_fen: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    response_text: Mapped[str | None] = mapped_column(Text)
+    error_code: Mapped[str | None] = mapped_column(Text)
+    trace_id: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (UniqueConstraint("workspace_id", "request_key", name="uq_studio_llm_request_key"),)
+
+
+class StudioWorkflowRun(_Stamped, Base):
+    __tablename__ = "studio_workflow_runs"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    workflow_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    workflow_type: Mapped[str] = mapped_column(Text, nullable=False)
+    definition_version: Mapped[str] = mapped_column(Text, nullable=False)
+    stage: Mapped[str] = mapped_column(Text, nullable=False, default="STARTED")
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="RUNNING")
+    state_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")

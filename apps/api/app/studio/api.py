@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -16,6 +16,10 @@ from app.api.v2.persistence import require_v2_persistence
 from app.core.config import Settings, get_settings
 from app.persistence.database import create_v2_database
 from app.studio import approvals, assets, campaigns, identity
+from app.studio.agents import gateway as llm_gateway
+from app.studio.agents import orchestrator, registry, runtime as agent_runtime
+from app.studio.models import StudioCampaign, StudioLlmProfile
+from app.studio.temporal.client import Starter, TemporalStarter
 from app.studio.core import Principal, authenticate, run_idempotent
 from app.studio.errors import StudioError
 from app.studio.storage import LocalObjectStorage, ObjectStorage
@@ -402,9 +406,12 @@ def approval_get(approval_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
 
 
 @router.post("/approvals/{approval_id}/decisions", status_code=201)
-def approval_decide(approval_id: str, body: DecisionBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return approvals.decide(c.s, c.p, approval_id, decision=body.decision, artifact_version_id=body.artifact_version_id,
-                            content_hash=body.content_hash, comment=body.comment)
+def approval_decide(approval_id: str, body: DecisionBody, background: BackgroundTasks, request: Request, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    result = approvals.decide(c.s, c.p, approval_id, decision=body.decision, artifact_version_id=body.artifact_version_id,
+                              content_hash=body.content_hash, comment=body.comment)
+    if result.get("campaign_id"):
+        background.add_task(_starter(request).signal, result["campaign_id"], "approval_decided", approval_id)
+    return result
 
 
 # ------------------------------------------------------------------ bibles & brand
@@ -431,3 +438,140 @@ def brand_put(content: dict[str, Any], c: Ctx = Depends(ctx)) -> dict[str, Any]:
 @router.get("/brand-profile")
 def brand_get(c: Ctx = Depends(ctx)) -> dict[str, Any] | None:
     return campaigns.get_brand_profile(c.s, c.p)
+
+
+# ------------------------------------------------------------------ agents (m2)
+def _starter(request: Request) -> Starter:
+    return getattr(request.app.state, "studio_starter", None) or TemporalStarter()
+
+
+class AgentTaskBody(BaseModel):
+    agent_id: str
+    task_type: str
+    params: dict[str, Any] = {}
+    depends_on: list[str] = []
+    idempotency_key: str = Field(min_length=1)
+
+
+class LlmProfileBody(BaseModel):
+    name: str = Field(min_length=1)
+    preset: str
+    base_url: str
+    model: str
+    secret_ref: str | None = None
+    price_in_fen_per_mtok: int = Field(default=0, ge=0)
+    price_out_fen_per_mtok: int = Field(default=0, ge=0)
+    params: dict[str, Any] = {}
+    is_workspace_default: bool = False
+    fallback_profile_id: str | None = None
+
+
+class SelectionBody(BaseModel):
+    treatment_id: str
+
+
+@router.get("/agents")
+def agents_list(c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return registry.list_definitions(c.s, c.p)
+
+
+@router.get("/campaigns/{campaign_id}/bindings")
+def campaign_bindings(campaign_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    c.p.require("read")
+    from app.studio.core import get_scoped
+    return registry.list_bindings(c.s, c.p, get_scoped(c.s, StudioCampaign, c.p, campaign_id, "CAMPAIGN_NOT_FOUND"))
+
+
+@router.post("/campaigns/{campaign_id}/agent-tasks", status_code=201)
+def agent_task_create(campaign_id: str, body: AgentTaskBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return agent_runtime.create_task(c.s, c.p, campaign_id=campaign_id, agent_id=body.agent_id, task_type=body.task_type, params=body.params,
+                                     depends_on=[(x, None) for x in body.depends_on], idempotency_key=body.idempotency_key, stage="MANUAL")
+
+
+@router.get("/campaigns/{campaign_id}/agent-tasks")
+def agent_task_list(campaign_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return agent_runtime.list_tasks(c.s, c.p, campaign_id)
+
+
+@router.get("/agent-tasks/{task_id}")
+def agent_task_get(task_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return agent_runtime.get_task(c.s, c.p, task_id)
+
+
+@router.get("/agent-tasks/{task_id}/runs")
+def agent_task_runs(task_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return agent_runtime.list_runs(c.s, c.p, task_id)
+
+
+@router.post("/agent-tasks/{task_id}/retry")
+def agent_task_retry(task_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return agent_runtime.retry_task(c.s, c.p, task_id)
+
+
+@router.post("/agent-tasks/{task_id}/cancel")
+def agent_task_cancel(task_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return agent_runtime.cancel_task(c.s, c.p, task_id)
+
+
+@router.get("/artifacts/{artifact_id}")
+def artifact_get(artifact_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return agent_runtime.get_artifact(c.s, c.p, artifact_id)
+
+
+@router.get("/campaigns/{campaign_id}/artifacts")
+def artifact_list(campaign_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    from sqlalchemy import select
+    from app.studio.core import get_scoped
+    c.p.require("read")
+    get_scoped(c.s, StudioCampaign, c.p, campaign_id, "CAMPAIGN_NOT_FOUND")
+    from app.studio.models import StudioArtifact
+    rows = c.s.scalars(select(StudioArtifact).where(StudioArtifact.campaign_id == campaign_id).order_by(StudioArtifact.created_at, StudioArtifact.id))
+    return [agent_runtime.artifact_dict(r, with_content=False) for r in rows]
+
+
+@router.get("/campaigns/{campaign_id}/pipeline")
+def campaign_pipeline(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    import json
+    from sqlalchemy import select
+    from app.studio.core import get_scoped
+    from app.studio.models import StudioWorkflowRun
+    c.p.require("read")
+    get_scoped(c.s, StudioCampaign, c.p, campaign_id, "CAMPAIGN_NOT_FOUND")
+    flow = c.s.scalar(select(StudioWorkflowRun).where(StudioWorkflowRun.campaign_id == campaign_id, StudioWorkflowRun.workflow_type == "CampaignWorkflow"))
+    return {"campaign_id": campaign_id, "workflow": None if flow is None else {"workflow_id": flow.workflow_id, "stage": flow.stage, "status": flow.status, "state": json.loads(flow.state_json)},
+            "tasks": agent_runtime.list_tasks(c.s, c.p, campaign_id)}
+
+
+@router.post("/campaigns/{campaign_id}/start", status_code=202)
+def campaign_start(campaign_id: str, request: Request, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    c.p.require("write")
+    from app.studio.core import get_scoped
+    get_scoped(c.s, StudioCampaign, c.p, campaign_id, "CAMPAIGN_NOT_FOUND")
+    starter = _starter(request)
+    workflow_id = starter.start(campaign_id)
+    orchestrator._flow(c.s, c.s.get(StudioCampaign, campaign_id))
+    return {"campaign_id": campaign_id, "workflow_id": workflow_id}
+
+
+@router.post("/campaigns/{campaign_id}/treatment-selection", status_code=201)
+def treatment_selection(campaign_id: str, body: SelectionBody, background: BackgroundTasks, request: Request, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    result = orchestrator.submit_treatment_selection(c.s, c.p, campaign_id, treatment_id=body.treatment_id)
+    background.add_task(_starter(request).signal, campaign_id, "treatment_selected", result["artifact"]["id"])
+    return result
+
+
+@router.get("/llm-profiles")
+def llm_profiles(c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    from sqlalchemy import select
+    c.p.require("read")
+    rows = c.s.scalars(select(StudioLlmProfile).where(StudioLlmProfile.workspace_id == c.p.workspace_id).order_by(StudioLlmProfile.name))
+    return [llm_gateway.profile_view(r) for r in rows]
+
+
+@router.post("/llm-profiles", status_code=201)
+def llm_profile_create(body: LlmProfileBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    c.p.require("admin")
+    row = llm_gateway.put_profile(c.s, c.p.workspace_id, name=body.name, preset=body.preset, base_url=body.base_url, model=body.model,
+                                  secret_ref=body.secret_ref, price_in=body.price_in_fen_per_mtok, price_out=body.price_out_fen_per_mtok,
+                                  params=body.params, is_default=body.is_workspace_default, fallback_profile_id=body.fallback_profile_id)
+    return llm_gateway.profile_view(row)
