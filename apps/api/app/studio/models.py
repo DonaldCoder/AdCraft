@@ -1,0 +1,396 @@
+"""SQLAlchemy tables for the Studio domain (workspace-scoped, version-immutable)."""
+
+from __future__ import annotations
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.persistence.models import Base
+from app.studio import domain as d
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN (" + ",".join(f"'{v}'" for v in values) + ")"
+
+
+class _Stamped:
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class StudioWorkspace(_Stamped, Base):
+    __tablename__ = "studio_workspaces"
+    slug: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="ACTIVE")
+
+
+class StudioUser(_Stamped, Base):
+    __tablename__ = "studio_users"
+    email: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    display_name: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False, default="HUMAN")
+    __table_args__ = (CheckConstraint(_in("kind", ("HUMAN", "SERVICE")), name="ck_studio_users_kind"),)
+
+
+class StudioMember(_Stamped, Base):
+    __tablename__ = "studio_workspace_members"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    user_id: Mapped[str] = mapped_column(ForeignKey("studio_users.id"), nullable=False)
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="ACTIVE")
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "user_id", name="uq_studio_member"),
+        CheckConstraint(_in("role", d.ROLES), name="ck_studio_member_role"),
+    )
+
+
+class StudioApiToken(_Stamped, Base):
+    __tablename__ = "studio_api_tokens"
+    user_id: Mapped[str] = mapped_column(ForeignKey("studio_users.id"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    revoked_at: Mapped[str | None] = mapped_column(Text)
+
+
+class StudioCampaign(_Stamped, Base):
+    __tablename__ = "studio_campaigns"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="DRAFT")
+    brief_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    brief_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    canvas_workflow_id: Mapped[str | None] = mapped_column(Text)
+    brand_profile_version_id: Mapped[str | None] = mapped_column(Text)
+    budget_limit_fen: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(Text, nullable=False, default="CNY")
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (
+        CheckConstraint("budget_limit_fen >= 0", name="ck_studio_campaign_budget"),
+        Index("ix_studio_campaigns_ws", "workspace_id", "created_at"),
+    )
+
+
+class StudioAsset(_Stamped, Base):
+    __tablename__ = "studio_assets"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str | None] = mapped_column(ForeignKey("studio_campaigns.id"))
+    asset_code: Mapped[str] = mapped_column(Text, nullable=False)
+    asset_type: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    logical_key: Mapped[str] = mapped_column(Text, nullable=False)
+    parent_asset_id: Mapped[str | None] = mapped_column(ForeignKey("studio_assets.id"))
+    current_version_id: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="ACTIVE")
+    attributes_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "asset_code", name="uq_studio_asset_code"),
+        CheckConstraint(_in("asset_type", d.ASSET_TYPES), name="ck_studio_asset_type"),
+        Index("ix_studio_assets_ws_type", "workspace_id", "asset_type"),
+    )
+
+
+class StudioAssetVersion(_Stamped, Base):
+    __tablename__ = "studio_asset_versions"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    asset_id: Mapped[str] = mapped_column(ForeignKey("studio_assets.id"), nullable=False)
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    manifest_json: Mapped[str] = mapped_column(Text, nullable=False)
+    source_type: Mapped[str] = mapped_column(Text, nullable=False)
+    source_ref: Mapped[str | None] = mapped_column(Text)
+    parent_refs_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    validation_status: Mapped[str] = mapped_column(Text, nullable=False, default="PENDING")
+    rights_status: Mapped[str] = mapped_column(Text, nullable=False, default="UNKNOWN")
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    immutable_at: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("asset_id", "version_no", name="uq_studio_version_no"),
+        CheckConstraint(_in("status", d.VERSION_STATUSES), name="ck_studio_version_status"),
+        Index("ix_studio_versions_hash", "workspace_id", "content_hash"),
+    )
+
+
+class StudioViewSet(_Stamped, Base):
+    __tablename__ = "studio_view_sets"
+    asset_version_id: Mapped[str] = mapped_column(ForeignKey("studio_asset_versions.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    required_panel_codes_json: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (UniqueConstraint("asset_version_id", "kind", name="uq_studio_viewset"),)
+
+
+class StudioPanel(_Stamped, Base):
+    __tablename__ = "studio_asset_panels"
+    asset_version_id: Mapped[str] = mapped_column(ForeignKey("studio_asset_versions.id"), nullable=False)
+    panel_code: Mapped[str] = mapped_column(Text, nullable=False)
+    variant_no: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    storage_key: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    mime_type: Mapped[str] = mapped_column(Text, nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    alpha_channel: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_panel_id: Mapped[str | None] = mapped_column(Text)
+    generation_record_id: Mapped[str | None] = mapped_column(Text)
+    metadata_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    __table_args__ = (
+        UniqueConstraint("asset_version_id", "panel_code", "variant_no", name="uq_studio_panel"),
+    )
+
+
+class StudioMaterialState(_Stamped, Base):
+    """Three independent product material states, each with its own exact panel."""
+
+    __tablename__ = "studio_material_states"
+    asset_version_id: Mapped[str] = mapped_column(ForeignKey("studio_asset_versions.id"), nullable=False)
+    state_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    panel_id: Mapped[str | None] = mapped_column(ForeignKey("studio_asset_panels.id"))
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    __table_args__ = (
+        UniqueConstraint("asset_version_id", "state_kind", name="uq_studio_material_state"),
+        CheckConstraint(_in("state_kind", d.MATERIAL_STATES), name="ck_studio_material_kind"),
+    )
+
+
+class StudioRights(_Stamped, Base):
+    __tablename__ = "studio_asset_rights"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    asset_version_id: Mapped[str] = mapped_column(ForeignKey("studio_asset_versions.id"), nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    owner: Mapped[str] = mapped_column(Text, nullable=False, default="UNKNOWN")
+    license_type: Mapped[str] = mapped_column(Text, nullable=False, default="UNKNOWN")
+    allowed_use_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    territory_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    expires_at: Mapped[str | None] = mapped_column(Text)
+    evidence_uri: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="UNKNOWN")
+    __table_args__ = (
+        UniqueConstraint("asset_version_id", name="uq_studio_rights_version"),
+        CheckConstraint(_in("status", d.RIGHTS_STATUSES), name="ck_studio_rights_status"),
+    )
+
+
+class StudioUpload(_Stamped, Base):
+    __tablename__ = "studio_uploads"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str | None] = mapped_column(Text)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    declared_mime: Mapped[str] = mapped_column(Text, nullable=False)
+    declared_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    purpose: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="INITIATED")
+    storage_key: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str | None] = mapped_column(Text)
+    detail_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    error_code: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (
+        CheckConstraint(
+            _in("status", ("INITIATED", "UPLOADED", "INGESTED", "QUARANTINED", "EXPIRED")),
+            name="ck_studio_upload_status",
+        ),
+    )
+
+
+class StudioWorkOrder(_Stamped, Base):
+    __tablename__ = "studio_asset_work_orders"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    asset_id: Mapped[str | None] = mapped_column(ForeignKey("studio_assets.id"))
+    asset_type: Mapped[str] = mapped_column(Text, nullable=False)
+    operation: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    requirements_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    reuse_policy: Mapped[str] = mapped_column(Text, nullable=False, default="RULES")
+    review_policy: Mapped[str] = mapped_column(Text, nullable=False, default="HUMAN")
+    reuse_result: Mapped[str | None] = mapped_column(Text)
+    reuse_detail_json: Mapped[str | None] = mapped_column(Text)
+    chosen_version_id: Mapped[str | None] = mapped_column(Text)
+    requested_by: Mapped[str] = mapped_column(Text, nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        CheckConstraint(_in("status", d.WORK_ORDER_STATUSES), name="ck_studio_wo_status"),
+        CheckConstraint(_in("operation", d.WORK_ORDER_OPERATIONS), name="ck_studio_wo_operation"),
+        UniqueConstraint("workspace_id", "idempotency_key", name="uq_studio_wo_idem"),
+    )
+
+
+class StudioWorkOrderPanel(_Stamped, Base):
+    __tablename__ = "studio_asset_work_order_panels"
+    work_order_id: Mapped[str] = mapped_column(ForeignKey("studio_asset_work_orders.id"), nullable=False)
+    panel_code: Mapped[str] = mapped_column(Text, nullable=False)
+    required: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="MISSING")
+    selected_panel_id: Mapped[str | None] = mapped_column(Text)
+    failure_reason: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (UniqueConstraint("work_order_id", "panel_code", name="uq_studio_wo_panel"),)
+
+
+class StudioPromptArtifact(_Stamped, Base):
+    __tablename__ = "studio_prompt_artifacts"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    work_order_id: Mapped[str | None] = mapped_column(Text)
+    template_id: Mapped[str] = mapped_column(Text, nullable=False)
+    template_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    prompt_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    variables_json: Mapped[str] = mapped_column(Text, nullable=False)
+    reference_versions_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    compiler_version: Mapped[str] = mapped_column(Text, nullable=False)
+    parent_prompt_id: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (UniqueConstraint("workspace_id", "prompt_hash", name="uq_studio_prompt_hash"),)
+
+
+class StudioPromptReview(_Stamped, Base):
+    __tablename__ = "studio_prompt_reviews"
+    prompt_artifact_id: Mapped[str] = mapped_column(ForeignKey("studio_prompt_artifacts.id"), nullable=False)
+    prompt_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    decision: Mapped[str] = mapped_column(Text, nullable=False)
+    reviewer_id: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    __table_args__ = (
+        UniqueConstraint("prompt_artifact_id", "reviewer_id", name="uq_studio_prompt_review"),
+        CheckConstraint(_in("decision", d.REVIEW_DECISIONS), name="ck_studio_prompt_decision"),
+    )
+
+
+class StudioApprovalRequest(_Stamped, Base):
+    __tablename__ = "studio_approval_requests"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str | None] = mapped_column(Text)
+    gate_code: Mapped[str] = mapped_column(Text, nullable=False)
+    artifact_type: Mapped[str] = mapped_column(Text, nullable=False)
+    artifact_id: Mapped[str] = mapped_column(Text, nullable=False)
+    artifact_version_id: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="PENDING")
+    produced_by: Mapped[str] = mapped_column(Text, nullable=False)
+    requested_by: Mapped[str] = mapped_column(Text, nullable=False)
+    lock_on_approval: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    __table_args__ = (
+        CheckConstraint(_in("gate_code", d.GATES), name="ck_studio_approval_gate"),
+        CheckConstraint(
+            _in("status", ("PENDING", "APPROVED", "REJECTED", "CHANGES_REQUESTED", "SUPERSEDED", "REVOKED")),
+            name="ck_studio_approval_status",
+        ),
+        Index("ix_studio_approval_pending", "workspace_id", "status"),
+    )
+
+
+class StudioApprovalDecision(_Stamped, Base):
+    __tablename__ = "studio_approval_decisions"
+    approval_request_id: Mapped[str] = mapped_column(ForeignKey("studio_approval_requests.id"), nullable=False)
+    decision: Mapped[str] = mapped_column(Text, nullable=False)
+    reviewer_id: Mapped[str] = mapped_column(Text, nullable=False)
+    artifact_version_id: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    __table_args__ = (
+        UniqueConstraint("approval_request_id", name="uq_studio_one_decision"),
+        CheckConstraint(_in("decision", d.REVIEW_DECISIONS), name="ck_studio_decision_value"),
+    )
+
+
+class StudioAssetLock(_Stamped, Base):
+    __tablename__ = "studio_asset_locks"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    asset_version_id: Mapped[str] = mapped_column(ForeignKey("studio_asset_versions.id"), nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    approval_decision_id: Mapped[str] = mapped_column(ForeignKey("studio_approval_decisions.id"), nullable=False)
+    lock_scope: Mapped[str] = mapped_column(Text, nullable=False, default="CAMPAIGN")
+    locked_by: Mapped[str] = mapped_column(Text, nullable=False)
+    released_at: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (Index("ix_studio_lock_version", "asset_version_id"),)
+
+
+class StudioAssetUsage(_Stamped, Base):
+    __tablename__ = "studio_asset_usages"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    asset_version_id: Mapped[str] = mapped_column(ForeignKey("studio_asset_versions.id"), nullable=False)
+    panel_id: Mapped[str | None] = mapped_column(Text)
+    consumer_type: Mapped[str] = mapped_column(Text, nullable=False)
+    consumer_id: Mapped[str] = mapped_column(Text, nullable=False)
+    reference_role: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="CURRENT")
+    __table_args__ = (
+        UniqueConstraint("asset_version_id", "consumer_type", "consumer_id", "reference_role", name="uq_studio_usage"),
+    )
+
+
+class StudioImpactAnalysis(_Stamped, Base):
+    __tablename__ = "studio_asset_impact_analyses"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    asset_id: Mapped[str] = mapped_column(Text, nullable=False)
+    old_version_id: Mapped[str] = mapped_column(Text, nullable=False)
+    new_version_id: Mapped[str] = mapped_column(Text, nullable=False)
+    affected_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class StudioBible(_Stamped, Base):
+    """Versioned Production Bible (six kinds); each version is hash-addressed and immutable."""
+
+    __tablename__ = "studio_bible_versions"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str | None] = mapped_column(Text)
+    bible_type: Mapped[str] = mapped_column(Text, nullable=False)
+    key: Mapped[str] = mapped_column(Text, nullable=False)
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_json: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="DRAFT")
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "campaign_id", "bible_type", "key", "version_no", name="uq_studio_bible"),
+        CheckConstraint(_in("bible_type", d.BIBLE_TYPES), name="ck_studio_bible_type"),
+    )
+
+
+class StudioBrandProfile(_Stamped, Base):
+    __tablename__ = "studio_brand_profile_versions"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_json: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (UniqueConstraint("workspace_id", "version_no", name="uq_studio_brand_version"),)
+
+
+class StudioAuditLog(Base):
+    __tablename__ = "studio_audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[str | None] = mapped_column(Text)
+    actor_id: Mapped[str | None] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    subject_type: Mapped[str] = mapped_column(Text, nullable=False)
+    subject_id: Mapped[str] = mapped_column(Text, nullable=False)
+    detail_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    occurred_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class StudioOutbox(Base):
+    __tablename__ = "studio_outbox_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[str | None] = mapped_column(Text)
+    aggregate_type: Mapped[str] = mapped_column(Text, nullable=False)
+    aggregate_id: Mapped[str] = mapped_column(Text, nullable=False)
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    occurred_at: Mapped[str] = mapped_column(Text, nullable=False)
+    published_at: Mapped[str | None] = mapped_column(Text)
+    publish_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    __table_args__ = (Index("ix_studio_outbox_unpublished", "published_at", "id"),)
+
+
+class StudioIdempotency(Base):
+    __tablename__ = "studio_idempotency_keys"
+    workspace_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    request_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    response_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
