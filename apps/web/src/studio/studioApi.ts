@@ -42,7 +42,44 @@ export type Pipeline = { campaign_id: string; workflow: { workflow_id: string; s
 export type LlmProfile = { id: string; name: string; preset: string; base_url: string; model: string; secret_ref: string | null; secret_configured: boolean; is_workspace_default: boolean };
 export type ArtifactSummary = { id: string; artifact_type: string; content_hash: string; created_by: string };
 
+export type ShotCheck = { check: string; index: number; detail: unknown };
+export type ShotCompile = { id: string; status: "COMPILED" | "BLOCKED"; blocking_checks: ShotCheck[]; prompt_artifact_id: string | null; bundle_hash: string | null };
+export type ShotRow = {
+  id: string; shot_code: string; sequence: number; duration_ms: number; aspect: string;
+  package: { id: string; version_no: number; content_hash: string; content: { framing: string; references: Array<{ role: string; asset_version_id: string; panel_code: string }> };
+    bundle: { bundle_hash: string; refs: Array<{ role: string; asset_code: string; version_no: number; panel_code: string; newer_version_exists: boolean }> } | null;
+    g2: { approval_request_id: string; status: string } | null } | null;
+  compile: ShotCompile | null;
+};
+export type SceneRow = { id: string; scene_code: string; sequence: number; beat: string; conflict: string; stakes: string; turn: string };
+
+export type GenerationJob = {
+  id: string; shot_id: string | null; panel_code: string | null; capability_code: string; status: string; error_code: string | null;
+  estimated_fen: number; attempt_count: number; prompt_hash: string; client_request_key: string;
+  reservation: { status: string; amount_fen: number } | null;
+  attempts: Array<{ attempt_no: number; outcome: string; provider_job_id: string | null; via: string }>;
+  task: { provider_job_id: string; status: string } | null;
+  record: { actual_fen: number; cost_basis: string; output_hash: string | null } | null;
+};
+export type Budget = { limit_fen: number; settled_fen: number; reserved_fen: number; remaining_fen: number; currency: string };
+export type Capability = { code: string; kind: string; provider_id: string; model_id: string; price_unit: string; price_fen: number | null; enabled: boolean };
+
 export const studioApi = {
+  budget: (campaignId: string) => studioFetch<Budget>(`/campaigns/${campaignId}/budget`),
+  capabilities: () => studioFetch<Capability[]>("/capabilities"),
+  generationJobs: (campaignId: string) => studioFetch<GenerationJob[]>(`/campaigns/${campaignId}/generation-jobs`),
+  generateShot: (shotId: string, compiledPromptId: string) => studioFetch<GenerationJob>(`/shots/${shotId}/generate`, { method: "POST", body: JSON.stringify({ compiled_prompt_id: compiledPromptId }) }),
+  cancelJob: (id: string) => studioFetch<GenerationJob>(`/generation-jobs/${id}/cancel`, { method: "POST" }),
+  retryCollect: (id: string) => studioFetch<GenerationJob>(`/generation-jobs/${id}/retry-collect`, { method: "POST" }),
+  manualReconcile: (id: string, resolution: "ACCEPTED" | "NOT_ACCEPTED", reason: string, providerJobId?: string) =>
+    studioFetch<GenerationJob>(`/generation-jobs/${id}/manual-reconcile`, { method: "POST", body: JSON.stringify({ resolution, reason, provider_job_id: providerJobId }) }),
+  startShots: (campaignId: string) => studioFetch<unknown>(`/campaigns/${campaignId}/shots/start`, { method: "POST" }),
+  scenes: (campaignId: string) => studioFetch<SceneRow[]>(`/campaigns/${campaignId}/scenes`),
+  shots: (campaignId: string) => studioFetch<ShotRow[]>(`/campaigns/${campaignId}/shots`),
+  resolveShot: (packageId: string) => studioFetch<{ status: string; errors: Array<{ code: string }> }>(`/shot-packages/${packageId}/resolve`, { method: "POST" }),
+  requestG2: (packageId: string) => studioFetch<unknown>(`/shot-packages/${packageId}/g2`, { method: "POST" }),
+  compileShot: (packageId: string) => studioFetch<ShotCompile>(`/shot-packages/${packageId}/compile`, { method: "POST" }),
+  requestG3: (compiledId: string) => studioFetch<unknown>(`/compiled-prompts/${compiledId}/g3`, { method: "POST" }),
   agents: () => studioFetch<AgentDef[]>("/agents"),
   pipeline: (campaignId: string) => studioFetch<Pipeline>(`/campaigns/${campaignId}/pipeline`),
   startCampaign: (campaignId: string) => studioFetch<{ workflow_id: string }>(`/campaigns/${campaignId}/start`, { method: "POST" }),

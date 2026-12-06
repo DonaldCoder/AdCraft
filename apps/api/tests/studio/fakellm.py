@@ -25,12 +25,13 @@ def sample(kind: str, ctx: dict[str, Any]) -> dict[str, Any]:
         "ProductIntelligence": {"product_name": "Cream", "category": "skincare", "packaging": {}, "sources": ["s"], "unknowns": ["shelf life"]},
         "FactLedger": {"facts": [FACT_OK, {"fact_id": "f2", "statement": "Shelf life", "status": "UNKNOWN"}]},
         "ClaimRegister": {"claims": [{"claim_id": "c1", "text": "Hydrates", "status": "PROPOSED", "fact_ids": ["f1"]}]},
-        "ProductStateDictionary": {"states": [{"state": "closed"}]},
+        "ProductStateDictionary": {"states": [{"state_id": "closed", "transitions": [{"action_id": "open_lid", "to": "open"}]}, {"state_id": "open", "transitions": []}]},
         "AudienceBible": {"segments": [{"name": "urban"}], "motivations": ["m"], "pain_points": ["p"]},
         "InsightEvidence": {"insights": [{"insight": "i", "evidence": [{"source": "s"}], "confidence": "LOW"}]},
         "ResearchEvaluation": {"evidence_gaps": [], "conflicts": [], "unknowns_kept_unknown": ["shelf life"], "constraints_for_creative": []},
         "TreatmentCollection": {"treatments": [t(1), t(2), t(3)]},
-        "ScriptCollection": {"scripts": [{"treatment_id": "t1"}]},
+        "ScriptCollection": {"scripts": [{"treatment_id": f"t{i}", "scenes": [
+            {"scene_code": f"S{n}", "beat": f"beat{n}", "conflict": "c", "stakes": "s", "turn": "t"} for n in (1, 2, 3)]} for i in (1, 2, 3)]},
         "CreativeShotList": {"shots": [{"id": "s1"}]},
         "CreativeDecisionPack": {"scores": [{"treatment_id": f"t{i}", "dimensions": dims} for i in (1, 2, 3)], "recommended_treatment_id": "t1", "rationale": "r", "risks": []},
         "DirectorPackage": {k: {} for k in ["product", "audience", "creative", "script", "persona", "scene", "product_visual", "action", "shot_strategy"]} | {"selected_treatment_id": "t1"},
@@ -45,7 +46,39 @@ def sample(kind: str, ctx: dict[str, Any]) -> dict[str, Any]:
         "MaterialStateAtlasPlan": {"states": [{"state_kind": k, "description": "d"} for k in ("EXTRUDED", "SPREAD", "THIN_LAYER")]},
         "LabelManifest": {"label_source": "L0", "regions": []},
     }
+    if kind in SHOT_KINDS:
+        return shot_sample(kind, ctx)
     return table[kind]
+
+
+SHOT_KINDS = ("ActionBlueprint", "MotionReferencePlan", "Storyboard", "ShotReferenceMap", "ShotPackageSet")
+SHOTS = [("SH-002", "S1", 2.5), ("SH-003", "S1", 2.0), ("SH-004", "S2", 3.5), ("SH-005", "S2", 2.5), ("SH-006", "S3", 2.5), ("SH-008", "S3", 2.0)]
+
+
+def shot_refs(ctx: dict[str, Any]) -> list[dict[str, str]]:
+    """References are taken only from the locked versions pinned in the task params."""
+
+    assets = ctx["params"]["available_assets"]
+    pick = lambda kind, panel: next(a for a in assets if a["asset_type"] == kind and panel in a["panels"])
+    return [{"role": "persona", "asset_version_id": pick("PERSONA_MASTER", "FRONT")["asset_version_id"], "panel_code": "FRONT"},
+            {"role": "background", "asset_version_id": pick("BACKGROUND", "WIDE")["asset_version_id"], "panel_code": "WIDE"},
+            {"role": "label", "asset_version_id": pick("PRODUCT_VISUAL", "LABEL-L0")["asset_version_id"], "panel_code": "LABEL-L0"}]
+
+
+def shot_sample(kind: str, ctx: dict[str, Any]) -> dict[str, Any]:
+    if kind == "ActionBlueprint":
+        return {"shots": [{"shot_code": c, "action_id": "open_lid", "product_state_from": "closed", "product_state_to": "open", "description": f"hand opens lid {c}"} for c, _, _ in SHOTS]}
+    if kind == "MotionReferencePlan":
+        return {"references": []}
+    if kind == "Storyboard":
+        return {"shots": [{"shot_code": c, "scene_code": sc, "duration_s": dur, "framing": "medium", "description": f"{c} action"} for c, sc, dur in SHOTS]}
+    if kind == "ShotReferenceMap":
+        return {"shots": [{"shot_code": c, "references": shot_refs(ctx)} for c, _, _ in SHOTS]}
+    return {"packages": [{
+        "shot_code": c, "duration_s": dur, "aspect": "9:16", "camera": {"move": "static"},
+        "action": {"action_id": "open_lid", "product_state_from": "closed", "product_state_to": "open"}, "references": shot_refs(ctx),
+        "claims": ["c1"], "subtitle": {"lang": "en-US", "text": "Hydrates"}, "ui_text": {"lang": "zh-CN", "text": "保湿"},
+        "audio": {"dialogue": False, "voice_over": False}, "label": {"visible": True, "source": "L0"}} for c, _, dur in SHOTS]}
 
 
 def envelope(ctx: dict[str, Any], mutate: Callable[[dict[str, Any]], None] | None = None) -> str:

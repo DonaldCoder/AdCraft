@@ -1,0 +1,31 @@
+# UNVERIFIED sketch (not run in the development sandbox): API + provider/media workers + PostgreSQL + MinIO.
+services:
+  postgres:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: studio, POSTGRES_DB: studio }
+    volumes: [pgdata:/var/lib/postgresql/data]
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment: { MINIO_ROOT_USER: studio, MINIO_ROOT_PASSWORD: studio-secret }
+    volumes: [miniodata:/data]
+  api: &app
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    environment: &env
+      STUDIO_DATABASE_URL: postgresql+psycopg://postgres:studio@postgres:5432/studio
+      STUDIO_STORAGE_BACKEND: s3
+      STUDIO_S3_BUCKET: studio
+      STUDIO_S3_ENDPOINT: http://minio:9000
+      STUDIO_S3_ACCESS_KEY: studio
+      STUDIO_S3_SECRET_KEY: studio-secret
+    depends_on: [postgres, minio]
+    ports: ["8000:8000"]
+  provider-worker:
+    <<: *app
+    command: python -m app.studio.generation.worker --role provider
+    ports: []
+  media-worker:
+    <<: *app
+    command: python -m app.studio.generation.worker --role media
+    ports: []
+volumes: { pgdata: {}, miniodata: {} }
