@@ -26,7 +26,7 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "OWNER": frozenset({"read", "write", "prompt_review", "gate_approve", "lock", "admin"}),
     "EDITOR": frozenset({"read", "write", "prompt_review"}),
     "REVIEWER": frozenset({"read", "prompt_review", "gate_approve"}),
-    "SYSTEM": frozenset({"read", "write", "policy_review"}),
+    "SYSTEM": frozenset({"read", "write", "policy_review", "orchestrate"}),
 }
 
 

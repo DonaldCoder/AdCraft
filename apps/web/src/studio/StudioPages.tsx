@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { AgentRegistryPage, CampaignListPage, LlmSettingsPage, PipelinePage, TaskRunsPage, TreatmentPage } from "./StudioAgentPages";
 import { Link, NavLink, Outlet, Route, Routes, useParams } from "react-router-dom";
 import {
   loadSession, saveSession, studioApi, studioFetch,
@@ -26,7 +27,7 @@ function Async<T>({ result, children }: { result: { data?: T; error?: string; lo
 export function StudioLayout() {
   const links: Array<[string, string]> = [
     ["/studio", "总览"], ["/studio/personas", "人物"], ["/studio/products", "产品"], ["/studio/backgrounds", "背景"],
-    ["/studio/bibles", "Production Bible"], ["/studio/approvals", "审批"], ["/studio/settings", "设置"],
+    ["/studio/bibles", "Production Bible"], ["/studio/campaigns", "Campaign"], ["/studio/agents", "Agent"], ["/studio/llm", "模型"], ["/studio/approvals", "审批"], ["/studio/settings", "设置"],
   ];
   return (
     <div style={{ display: "flex", minHeight: "100vh" }}>
@@ -183,6 +184,12 @@ export function StudioRoutes() {
         <Route path="backgrounds" element={<AssetListPage title="背景" assetType="BACKGROUND" basePath="/studio/backgrounds" />} />
         <Route path="backgrounds/:assetId" element={<AssetDetailPage />} />
         <Route path="bibles" element={<BiblesPage />} />
+        <Route path="campaigns" element={<CampaignListPage />} />
+        <Route path="campaigns/:campaignId" element={<PipelinePage />} />
+        <Route path="campaigns/:campaignId/treatments" element={<TreatmentPage />} />
+        <Route path="agent-tasks/:taskId" element={<TaskRunsPage />} />
+        <Route path="agents" element={<AgentRegistryPage />} />
+        <Route path="llm" element={<LlmSettingsPage />} />
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

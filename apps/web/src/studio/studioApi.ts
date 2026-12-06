@@ -35,7 +35,25 @@ export async function studioFetch<T>(path: string, init: RequestInit = {}): Prom
   return data as T;
 }
 
+export type AgentDef = { agent_id: string; version: string; name: string; activation: string; produces: string[]; definition_hash: string };
+export type AgentTask = { id: string; agent_id: string; task_type: string; status: string; stage: string | null; last_error_code: string | null; depends_on: Array<{ task_id: string; requires_gate: string | null }> };
+export type AgentRun = { id: string; attempt_no: number; status: string; cost_fen: number; error_code: string | null; context_pack_hash: string | null };
+export type Pipeline = { campaign_id: string; workflow: { workflow_id: string; stage: string; status: string; state: Record<string, unknown> } | null; tasks: AgentTask[] };
+export type LlmProfile = { id: string; name: string; preset: string; base_url: string; model: string; secret_ref: string | null; secret_configured: boolean; is_workspace_default: boolean };
+export type ArtifactSummary = { id: string; artifact_type: string; content_hash: string; created_by: string };
+
 export const studioApi = {
+  agents: () => studioFetch<AgentDef[]>("/agents"),
+  pipeline: (campaignId: string) => studioFetch<Pipeline>(`/campaigns/${campaignId}/pipeline`),
+  startCampaign: (campaignId: string) => studioFetch<{ workflow_id: string }>(`/campaigns/${campaignId}/start`, { method: "POST" }),
+  runs: (taskId: string) => studioFetch<AgentRun[]>(`/agent-tasks/${taskId}/runs`),
+  retryTask: (taskId: string) => studioFetch<AgentTask>(`/agent-tasks/${taskId}/retry`, { method: "POST" }),
+  artifacts: (campaignId: string) => studioFetch<ArtifactSummary[]>(`/campaigns/${campaignId}/artifacts`),
+  artifact: (id: string) => studioFetch<ArtifactSummary & { content: unknown }>(`/artifacts/${id}`),
+  selectTreatment: (campaignId: string, treatmentId: string) =>
+    studioFetch<unknown>(`/campaigns/${campaignId}/treatment-selection`, { method: "POST", body: JSON.stringify({ treatment_id: treatmentId }) }),
+  llmProfiles: () => studioFetch<LlmProfile[]>("/llm-profiles"),
+  createLlmProfile: (body: Record<string, unknown>) => studioFetch<LlmProfile>("/llm-profiles", { method: "POST", body: JSON.stringify(body) }),
   dashboard: () => studioFetch<Record<string, number>>("/dashboard"),
   assets: (assetType?: string) =>
     studioFetch<{ items: StudioAssetSummary[] }>(`/assets${assetType ? `?asset_type=${encodeURIComponent(assetType)}` : ""}`),

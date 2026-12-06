@@ -35,4 +35,22 @@ describe("Studio pages", () => {
     render(<MemoryRouter initialEntries={["/bibles"]}><StudioRoutes /></MemoryRouter>);
     expect(await screen.findByText(/main v2/)).toBeTruthy();
   });
+
+  it("renders the pipeline with task states and a retry action for blocked tasks", async () => {
+    mockFetch({ "/campaigns/c1/pipeline": { campaign_id: "c1", workflow: { workflow_id: "campaign-c1", stage: "BRIEF_ANALYSIS", status: "BLOCKED", state: {} },
+      tasks: [{ id: "t1", agent_id: "A0", task_type: "BRIEF_ANALYSIS", status: "WAITING_INPUT", stage: "brief", last_error_code: "LLM_NOT_CONFIGURED", depends_on: [] }] } });
+    render(<MemoryRouter initialEntries={["/campaigns/c1"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText("LLM_NOT_CONFIGURED")).toBeTruthy();
+    expect(screen.getByText("重试")).toBeTruthy();
+  });
+
+  it("lists A0-A9 definitions and LLM profiles without any key material", async () => {
+    mockFetch({ "/agents": [{ agent_id: "A0", version: "1.0.0", name: "Director", activation: "ALWAYS_AVAILABLE", produces: ["BriefAnalysis"], definition_hash: "h" }] });
+    render(<MemoryRouter initialEntries={["/agents"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText("Director")).toBeTruthy();
+    cleanup();
+    mockFetch({ "/llm-profiles": [{ id: "p", name: "main", preset: "openrouter", base_url: "x", model: "m", secret_ref: "OPENROUTER_API_KEY", secret_configured: false, is_workspace_default: true }] });
+    render(<MemoryRouter initialEntries={["/llm"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/OPENROUTER_API_KEY（未配置）/)).toBeTruthy();
+  });
 });

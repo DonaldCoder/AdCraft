@@ -76,6 +76,7 @@ def studio(tmp_path) -> Studio:
     app = create_app(settings=settings)
     app.state.v2_persistence_state = PersistenceBootstrapService(settings).bootstrap()
     api = Studio(TestClient(app))
+    api.settings = settings
     api.add("EDITOR")
     api.add("REVIEWER")
     return api
