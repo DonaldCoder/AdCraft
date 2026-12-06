@@ -18,7 +18,6 @@ from app.persistence.database import create_v2_database
 from app.studio import approvals, assets, campaigns, identity
 from app.studio.agents import gateway as llm_gateway
 from app.studio.agents import orchestrator, registry, runtime as agent_runtime
-from app.studio.shots import service as shots_service
 from app.studio.models import StudioCampaign, StudioLlmProfile
 from app.studio.temporal.client import Starter, TemporalStarter
 from app.studio.core import Principal, authenticate, run_idempotent
@@ -559,54 +558,6 @@ def treatment_selection(campaign_id: str, body: SelectionBody, background: Backg
     result = orchestrator.submit_treatment_selection(c.s, c.p, campaign_id, treatment_id=body.treatment_id)
     background.add_task(_starter(request).signal, campaign_id, "treatment_selected", result["artifact"]["id"])
     return result
-
-
-@router.post("/campaigns/{campaign_id}/shots/start", status_code=202)
-def shots_start(campaign_id: str, request: Request, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    result = orchestrator.request_shots(c.s, c.p, campaign_id)
-    started = False
-    try:
-        _starter(request).start(campaign_id)
-        started = True
-    except StudioError as error:
-        if error.code != "TEMPORAL_NOT_CONFIGURED":
-            raise
-    return {**result, "workflow_started": started}
-
-
-@router.get("/campaigns/{campaign_id}/scenes")
-def scenes(campaign_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
-    return shots_service.list_scenes(c.s, c.p, campaign_id)
-
-
-@router.get("/campaigns/{campaign_id}/shots")
-def shots(campaign_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
-    return shots_service.list_shots(c.s, c.p, campaign_id)
-
-
-@router.get("/shot-packages/{package_id}")
-def shot_package(package_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return shots_service.get_package(c.s, c.p, package_id)
-
-
-@router.post("/shot-packages/{package_id}/resolve")
-def shot_resolve(package_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return shots_service.resolve_references(c.s, c.p, package_id)
-
-
-@router.post("/shot-packages/{package_id}/g2", status_code=201)
-def shot_g2(package_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return shots_service.request_g2(c.s, c.p, package_id)
-
-
-@router.post("/shot-packages/{package_id}/compile", status_code=201)
-def shot_compile(package_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return shots_service.compile_prompt(c.s, c.p, package_id)
-
-
-@router.post("/compiled-prompts/{compiled_id}/g3", status_code=201)
-def compiled_g3(compiled_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return shots_service.request_g3(c.s, c.p, compiled_id)
 
 
 @router.get("/llm-profiles")

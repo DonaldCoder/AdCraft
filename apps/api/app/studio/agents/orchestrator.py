@@ -3,7 +3,6 @@
 A0 BriefAnalysis -> A1 || A2 -> A0 ResearchEvaluation -> A3 (3 treatments) -> A0 CreativeDecisionPack
 -> RP-1 (PRODUCT_FACT + CLAIM human approval) -> human TreatmentSelection + G1 -> A0 DirectorPackage
 -> server-validated AssetWorkOrderPlan -> work orders + reuse check -> A4/A5/A6 only for gaps.
-m3 (on editor request, from locked assets): A7 ActionBlueprint -> A8 Storyboard/ShotPackageSet -> scenes, shots, shot package v1.
 """
 
 from __future__ import annotations
@@ -14,23 +13,15 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.studio import approvals
 from app.studio import assets as asset_svc
 from app.studio import domain as d
+from app.studio import approvals
 from app.studio.agents import runtime as rt
 from app.studio.agents.registry import ASSET_AGENT, ensure_bindings
 from app.studio.core import Principal, audit, get_scoped
 from app.studio.errors import StudioError
 from app.studio.identity import service_principal
-from app.studio.models import (
-    StudioAgentTask,
-    StudioApprovalRequest,
-    StudioArtifact,
-    StudioCampaign,
-    StudioWorkflowRun,
-)
-from app.studio.shots import profile as prof
-from app.studio.shots import service as shots_svc
+from app.studio.models import StudioAgentTask, StudioApprovalRequest, StudioArtifact, StudioCampaign, StudioWorkflowRun
 
 AGENT_FOR_PLAN_TYPE = ASSET_AGENT
 TASK_FOR_AGENT = {"A4": "PERSONA", "A5": "SCENE", "A6": "PRODUCT_VISUAL"}
@@ -212,53 +203,10 @@ def advance(s: Session, campaign_id: str) -> dict[str, Any]:
     state["work_orders"] = {k: v["id"] for k, v in created.items()}
     state["plan_artifact_id"], state["package_artifact_id"] = plan_art.id, package.id
     state["reused_items"] = [k for k, v in created.items() if v["reuse_result"] == "REUSE"]
-    if not all(_ok(t) for t in tasks.values()):
-        return stage("ASSET_PRODUCTION", **state)
-    if not state.get("shots_requested"):
+    if all(_ok(t) for t in tasks.values()):
         audit(s, p, "campaign.assets_planned", "campaign", campaign_id, {"tasks": len(tasks)})
         return stage("ASSET_PRODUCTION_DONE", "COMPLETED", **state)
-
-    # m3: shots are planned only from the exact locked asset versions pinned when the editor requested them.
-    scripts = _out(s, a3, "ScriptCollection")
-    asset_params = {"available_assets": state["shot_assets"], "selected_treatment_id": json.loads(selection.content_json)["treatment_id"],
-                    "shot_profile": prof.SHOT_PROFILE, "aspect": prof.ASPECT}
-    deps = [(director.id, None)] + [(x.id, None) for x in tasks.values()]
-    a7 = mk("A7", "ACTION", "action", deps, refs=[_ref(package), _ref(scripts), _ref(_out(s, a1, "ProductStateDictionary"))], params=asset_params, stage="SHOT_PLANNING")
-    if not _ok(a7):
-        return stage("SHOT_PLANNING", **state)
-    blueprint = _out(s, a7, "ActionBlueprint")
-    a8 = mk("A8", "STORYBOARD", "storyboard", [(a7.id, None)], refs=[_ref(package), _ref(scripts), _ref(blueprint), _ref(_out(s, a1, "ProductStateDictionary")),
-                                                                      _ref(claims, approval_request_id=_approved(s, "CLAIM", claims))], params=asset_params, stage="SHOT_PLANNING")
-    if not _ok(a8):
-        return stage("SHOT_PLANNING", **state)
-    shot_errors = shots_svc.materialize(s, p, campaign_id, script_artifact=scripts, selected_treatment_id=asset_params["selected_treatment_id"],
-                                        storyboard=_out(s, a8, "Storyboard"), package_set=_out(s, a8, "ShotPackageSet"), blueprint=blueprint)
-    if shot_errors:
-        return stage("SHOT_PLAN_REJECTED", "BLOCKED", shot_errors=shot_errors, **state)
-    audit(s, p, "campaign.shots_planned", "campaign", campaign_id, {})
-    return stage("SHOTS_READY", "COMPLETED", **state)
-
-
-def request_shots(s: Session, p: Principal, campaign_id: str) -> dict[str, Any]:
-    """Editor trigger: pins the locked, rights-cleared asset versions the shot agents may reference."""
-
-    p.require("write")
-    campaign = get_scoped(s, StudioCampaign, p, campaign_id, "CAMPAIGN_NOT_FOUND")
-    flow = _flow(s, campaign)
-    state = json.loads(flow.state_json)
-    if flow.stage not in ("ASSET_PRODUCTION_DONE", "SHOT_PLANNING", "SHOT_PLAN_REJECTED", "SHOTS_READY") or "plan_artifact_id" not in state:
-        raise StudioError("ASSETS_NOT_PLANNED", "Asset production must finish before shots can be planned.", 409, stage=flow.stage)
-    if state.get("shots_requested"):
-        return {"stage": flow.stage, "shot_assets": state["shot_assets"]}
-    assets = shots_svc.collect_locked_assets(s, p.workspace_id)
-    missing = shots_svc.missing_asset_types(assets)
-    if missing:
-        raise StudioError("ASSETS_NOT_LOCKED", "Locked, rights-cleared asset versions are required before shot planning.", 409, missing=missing)
-    state.update(shots_requested=True, shot_assets=assets)
-    flow.state_json, flow.status, flow.updated_at = d.canonical_json(state), "RUNNING", d.now_iso()
-    audit(s, p, "campaign.shots_requested", "campaign", campaign_id, {"assets": len(assets)})
-    s.flush()
-    return {"stage": flow.stage, "shot_assets": assets}
+    return stage("ASSET_PRODUCTION", **state)
 
 
 def _approved(s: Session, gate: str, art: StudioArtifact) -> str:
