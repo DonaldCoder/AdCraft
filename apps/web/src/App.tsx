@@ -16,6 +16,7 @@ const ApiSpacePage = lazy(() => import("./pages/ApiSpacePage").then((module) => 
 const HomeTypographyLabPage = lazy(() => import("./pages/HomeTypographyLabPage").then((module) => ({ default: module.HomeTypographyLabPage })));
 const ModeIconLabPrototypePage = lazy(() => import("./pages/ModeIconLabPrototypePage").then((module) => ({ default: module.ModeIconLabPrototypePage })));
 const BrandDevPage = lazy(() => import("./pages/BrandDevPage").then((module) => ({ default: module.BrandDevPage })));
+const StudioRoutes = lazy(() => import("./studio/StudioPages").then((m) => ({ default: m.StudioRoutes })));
 const WorkspaceRoute = lazy(() => import("./app/WorkspaceRoute").then((module) => ({ default: module.WorkspaceRoute })));
 
 function routePath(route: RouteName, projectId?: string | null) {
@@ -53,6 +54,7 @@ function AppRoutes() {
         <Route path="/logs" element={<WorkflowModelCallHistoryPage />} />
         <Route path="/logs/:workflowId" element={<WorkflowModelCallHistoryPage />} />
         <Route path="/workflows/:workflowId/llm-calls" element={<LegacyCallHistoryRedirect />} />
+        <Route path="/studio/*" element={<StudioRoutes />} />
         <Route path="/dev/brand" element={<BrandDevPage />} />
         <Route element={<LightweightShell />}>
           <Route path="/" element={<HomePage navigate={navigateRoute} />} />
