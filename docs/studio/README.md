@@ -99,3 +99,51 @@ Twelve blocking checks (`shots/profile.py`): REFERENCE_MISSING, REFERENCE_NOT_LO
 
 ## Not verified in m3
 A7/A8 answers come from the contract double, so storyboard quality and real model adherence to the profile are unverified (the server rejects non-conforming output instead). FACT_UNKNOWN is tested on the claim/fact helper because stored ledgers are immutable. No video is generated here (m4). Browser E2E for these pages is still pending.
+
+# m4 — Generation & reliable reconciliation
+
+Flow: an approved shot (G3 on the exact prompt hash, bundle hash unchanged, every referenced version still rights-CLEARED) → `POST /shots/{id}/generate` creates a `GenerationJob` **and** a budget reservation in one transaction (`BUDGET_RESERVED`). Missing/unpriced capability, unconfigured provider, or an over-budget estimate returns 409 and creates nothing. The idempotency key is `generation:{shot}:{prompt_hash}:{model}:{params_hash}`; repeating the call returns the same job.
+
+Workers (`python -m app.studio.generation.worker --role provider|media|all`; no Temporal needed — state lives in the DB with atomic lease claims):
+- **provider**: `submit` writes a `SubmissionIntent` and `SUBMITTING`, commits, *then* calls the provider outside any transaction. ACCEPTED → attempt + task; REJECTED → FAILED + reservation released; NOT_SENT (connect refused / 429) → backoff and retry (max 5); anything ambiguous (timeout, 5xx, accepted-without-id) → `SUBMIT_UNKNOWN`. **An unknown submission is never resubmitted.** `reconcile` looks the job up by `client_request_key`: FOUND → attach (`via=RECONCILE`); NOT_FOUND counts only after the grace period (`STUDIO_RECONCILE_GRACE_S`, default 120) and ≥2 lookups, then re-submission becomes allowed; no lookup support → `MANUAL_RECONCILIATION` (OWNER resolves with a reason; audited). A worker crash between intent and outcome is detected through the expired lease and turned into `SUBMIT_UNKNOWN`. `poll` applies status monotonically (QUEUED < RUNNING < terminal).
+- **media**: `collect` downloads (allow-listed host, no redirects, size cap, SSRF check), writes to quarantine, validates (MP4 `ftyp` / image sniffing), promotes, and writes the immutable `GenerationRecord`. Download failures back off exponentially and stop after 5 (job stays `COLLECTING`/`DOWNLOAD_FAILED`; `POST /generation-jobs/{id}/retry-collect`); they never resubmit and never change settled cost. Invalid content → `RESULT_INVALID` with the bytes kept in quarantine.
+
+Money: `StudioBudgetReservation` (RESERVED → SETTLED/RELEASED) and the append-only `StudioCostLedger` (SETTLEMENT once per provider job, ADJUSTMENT by OWNER with a unique external reference). Budget = campaign limit (default ¥160 = 16000 fen, generation only; independent of LLM/development cost) − settled − reserved. Budget decisions are serialised per campaign (`SELECT … FOR UPDATE` on PostgreSQL; the campaign row is locked **before** inserting the job, otherwise two creators deadlock — found with the real-PG test). Success without provider-reported cost is settled at the reservation estimate (`cost_basis=ESTIMATED_AT_RESERVATION`); failure without a reported cost settles 0 (`UNREPORTED_NO_CHARGE_ASSUMED`) — both visible on the record.
+
+Webhook `POST /api/studio/v1/webhooks/{provider_id}`: HMAC-SHA256 over `"{X-Studio-Timestamp}.{body}"` with `STUDIO_PROVIDER_<ID>_WEBHOOK_SECRET`, 300 s window, `X-Studio-Event-Id` de-duplication, monotonic apply (late/duplicate events are `STALE`/`DUPLICATE`), events for unknown provider jobs are stored as `ORPHAN` and replayed when reconciliation attaches the job. It only updates state; media work stays in the media worker. No secret configured → 503.
+
+Asset gap fill: `POST /work-orders/{id}/generate` (prompt review APPROVED for the exact hash) creates one `image.panel` job per still-**MISSING** required panel (optionally restricted via `panels`), skipping panels that are already present or in flight; `POST /work-orders/{id}/ingest-generated` feeds finished outputs through the normal `fulfill_work_order` path (new immutable version, `generation_record_id` on each panel).
+
+## Configuration
+| Variable | Meaning |
+|---|---|
+| `STUDIO_VIDEO_MODEL`, `STUDIO_VIDEO_FEN_PER_SECOND`, `STUDIO_IMAGE_MODEL`, `STUDIO_IMAGE_FEN_PER_IMAGE` | seed the Capability Registry on first use (`PUT /capabilities/{code}` edits later); no price ⇒ generation blocked |
+| `STUDIO_PROVIDER_<ID>_BASE_URL / API_KEY / WEBHOOK_SECRET / SUBMIT_PATH / TASK_PATH / LOOKUP_PATH / CANCEL_PATH / DOWNLOAD_HOSTS / STATUS_MAP / TIMEOUT_S` | `<ID>` = `VIDEO_HTTP`, `IMAGE_HTTP`. Setting these is the explicit decision to send reference images to that provider — get approval before pointing it at real business material |
+| `STUDIO_DATABASE_URL` | PostgreSQL (`postgresql+psycopg://…`); schema is created by `python -m app.studio.db` (also on first connect), with plpgsql immutability/append-only triggers. Default stays SQLite + Alembic |
+| `STUDIO_STORAGE_BACKEND=s3`, `STUDIO_S3_BUCKET/ENDPOINT/ACCESS_KEY/SECRET_KEY/REGION/PREFIX` | S3 / MinIO object storage (`pip install boto3`) |
+
+Run: `python -m app.studio.generation.worker --role provider` and `--role media` as separate processes next to the API. `docker-compose.studio.yml` sketches API + two workers + PostgreSQL + MinIO (see below). Recovery after any crash: restart the workers; expired leases become `SUBMIT_UNKNOWN` and reconcile.
+
+## Requirement coverage (m4)
+| Requirement | Code | Test |
+|---|---|---|
+| Capability Registry, unconfigured ⇒ explicit block | `generation/service.ensure_capabilities/_capability/_require_provider` | `test_generation_is_blocked_until_exactly_approved_and_configured` |
+| G3 exact hash + rights re-check before generation | `service.create_video_job` | same, `test_rights_revoked_after_approval_blocks_generation` |
+| Job/Intent/Attempt/Task/Record, submit→poll→collect | `generation/worker.py`, `service.py` | `test_full_flow_submit_poll_collect_settle_and_immutable_ledger` |
+| Remote accepted, local timeout ⇒ no resubmit, reconcile | `worker.submit_one/reconcile_one` | `test_remote_accepted_but_local_timeout_never_resubmits_and_reconciles`, `test_not_found_needs_grace_and_two_lookups_then_resubmit_allowed`, `test_lookup_unsupported_goes_to_manual_reconciliation` |
+| Worker restart | `worker.recover_expired` | `test_worker_restart_between_intent_and_outcome_becomes_unknown_not_resubmitted` |
+| Download failure | `worker.collect_one` | `test_download_failure_backs_off_never_resubmits_and_cost_stays_settled`, `test_invalid_output_is_quarantined_not_promoted` |
+| Concurrent reservations | `service._lock_campaign/_reserve` | `test_budget_hard_limit_and_concurrent_reservations`, `test_concurrent_reservations_never_exceed_limit_under_contention` (SQLite; re-run on real PG 18 with `STUDIO_DATABASE_URL`) |
+| Immutable cost ledger | migration guards, `settle/add_adjustment` | `test_full_flow_…` (UPDATE/DELETE rejected) |
+| Webhook verify/dedupe/out-of-order/orphans | `api.provider_webhook`, `service.provider_events_for_webhook` | `test_webhook_verification_dedupe_out_of_order_and_orphans` |
+| Asset partial gap fill | `service.create_panel_jobs`, `generation/ingest.py` | `test_asset_partial_gap_fill_generates_only_missing_panels` |
+| HTTP adapter outcome classification, SSRF guard | `generation/adapters.py` | `test_http_adapter_classifies_outcomes_without_blind_retry`, `test_http_adapter_query_lookup_download_and_ssrf_guard` |
+| S3/MinIO, PostgreSQL | `storage.S3ObjectStorage`, `db.py` | `test_s3_object_storage_with_moto`, `test_postgres_bootstrap_guards_and_concurrent_budget` (needs `STUDIO_TEST_POSTGRES_URL`) |
+| Page: budget, capabilities, jobs, cancel/retry/manual reconcile | `StudioAgentPages.tsx::GenerationPage` | `StudioPages.test.tsx` |
+
+## Not verified in m4
+- **No real provider was called** (no paid request was authorised). Provider behaviour is covered by an in-process contract double and `httpx.MockTransport` for the HTTP adapter; actual field names/paths of a chosen vendor must be set through env and checked in a first approved, low-cost run. Contract tests ≠ real provider validation.
+- Temporal is not used for generation (DB leases instead); this deviates from the architecture doc's workflow-engine wording but gives the same crash guarantees tested above.
+- PostgreSQL 18 was exercised locally for schema bootstrap, guards, the full generation flow and concurrent reservations; MinIO itself and `docker-compose.studio.yml` were not run (S3 code tested with moto only). The Alembic chain remains SQLite-oriented; PostgreSQL uses `bootstrap_studio_schema`.
+- LLM cost is not counted in the generation budget (LLM calls carry no campaign id).
+- Browser E2E for the generation page is pending.

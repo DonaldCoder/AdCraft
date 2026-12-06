@@ -630,3 +630,176 @@ class StudioCompiledPrompt(_Stamped, Base):
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
     __table_args__ = (CheckConstraint(_in("status", ("COMPILED", "BLOCKED")), name="ck_studio_compiled_status"),
                       Index("ix_studio_compiled_pkg", "shot_package_id", "created_at"))
+
+
+# --------------------------------------------------------------------------- m4: generation, budget, ledger
+JOB_STATUSES = ("CREATED", "VALIDATED", "BUDGET_RESERVED", "SUBMITTING", "SUBMITTED", "RUNNING", "COLLECTING", "SUCCEEDED",
+                "SUBMIT_UNKNOWN", "RECONCILING", "MANUAL_RECONCILIATION", "FAILED", "CANCEL_REQUESTED", "CANCELLED", "RESULT_INVALID")
+
+
+class StudioCapability(_Stamped, Base):
+    """Capability Registry: what a provider/model can do, its limits and its price (fen)."""
+    __tablename__ = "studio_capabilities"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    code: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_id: Mapped[str] = mapped_column(Text, nullable=False)
+    model_id: Mapped[str] = mapped_column(Text, nullable=False)
+    model_version: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    enabled: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    limits_json: Mapped[str] = mapped_column(Text, nullable=False)
+    price_unit: Mapped[str] = mapped_column(Text, nullable=False)
+    price_fen: Mapped[int | None] = mapped_column(Integer)
+    supports_webhook: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    supports_request_key_lookup: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    __table_args__ = (UniqueConstraint("workspace_id", "code", name="uq_studio_cap_code"),
+                      CheckConstraint(_in("kind", ("IMAGE", "VIDEO")), name="ck_studio_cap_kind"),
+                      CheckConstraint(_in("price_unit", ("PER_SECOND", "PER_IMAGE")), name="ck_studio_cap_unit"))
+
+
+class StudioGenerationJob(_Stamped, Base):
+    __tablename__ = "studio_generation_jobs"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    shot_id: Mapped[str | None] = mapped_column(ForeignKey("studio_shots.id"))
+    work_order_id: Mapped[str | None] = mapped_column(Text)
+    panel_code: Mapped[str | None] = mapped_column(Text)
+    capability_code: Mapped[str] = mapped_column(Text, nullable=False)
+    operation_type: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    prompt_artifact_id: Mapped[str] = mapped_column(Text, nullable=False)
+    prompt_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    approval_request_id: Mapped[str | None] = mapped_column(Text)
+    params_json: Mapped[str] = mapped_column(Text, nullable=False)
+    params_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    references_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    client_request_key: Mapped[str] = mapped_column(Text, nullable=False)
+    estimated_fen: Mapped[int] = mapped_column(Integer, nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    collect_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reconcile_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_code: Mapped[str | None] = mapped_column(Text)
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    lease_until: Mapped[str | None] = mapped_column(Text)
+    next_action_at: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (CheckConstraint(_in("status", JOB_STATUSES), name="ck_studio_job_status"),
+                      UniqueConstraint("workspace_id", "idempotency_key", name="uq_studio_job_idem"),
+                      Index("ix_studio_job_status", "status", "next_action_at"))
+
+
+class StudioSubmissionIntent(_Stamped, Base):
+    """Written and committed BEFORE any provider call so a crash can never lead to a blind second submit."""
+    __tablename__ = "studio_submission_intents"
+    job_id: Mapped[str] = mapped_column(ForeignKey("studio_generation_jobs.id"), nullable=False)
+    attempt_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    client_request_key: Mapped[str] = mapped_column(Text, nullable=False)
+    request_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="INTENDED")
+    __table_args__ = (UniqueConstraint("job_id", "attempt_no", name="uq_studio_intent_attempt"),
+                      CheckConstraint(_in("status", ("INTENDED", "ACCEPTED", "REJECTED", "UNKNOWN", "NOT_ACCEPTED")), name="ck_studio_intent_status"))
+
+
+class StudioProviderAttempt(_Stamped, Base):
+    """One confirmed provider outcome for an intent. Immutable; later state lives in the ProviderTask."""
+    __tablename__ = "studio_provider_attempts"
+    job_id: Mapped[str] = mapped_column(ForeignKey("studio_generation_jobs.id"), nullable=False)
+    attempt_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    provider_id: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_request_id: Mapped[str | None] = mapped_column(Text)
+    provider_job_id: Mapped[str | None] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(Text, nullable=False)
+    request_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    response_summary_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    error_code: Mapped[str | None] = mapped_column(Text)
+    via: Mapped[str] = mapped_column(Text, nullable=False, default="SUBMIT")
+    submitted_at: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (UniqueConstraint("job_id", "attempt_no", name="uq_studio_attempt_no"),
+                      UniqueConstraint("provider_id", "provider_job_id", name="uq_studio_attempt_provider_job"),
+                      CheckConstraint(_in("outcome", ("ACCEPTED", "REJECTED")), name="ck_studio_attempt_outcome"))
+
+
+class StudioProviderTask(_Stamped, Base):
+    """The external task as last observed (monotonic status)."""
+    __tablename__ = "studio_provider_tasks"
+    job_id: Mapped[str] = mapped_column(ForeignKey("studio_generation_jobs.id"), nullable=False, unique=True)
+    attempt_id: Mapped[str] = mapped_column(ForeignKey("studio_provider_attempts.id"), nullable=False)
+    provider_id: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_job_id: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="QUEUED")
+    status_rank: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    raw_status: Mapped[str | None] = mapped_column(Text)
+    output_url: Mapped[str | None] = mapped_column(Text)
+    cost_fen: Mapped[int | None] = mapped_column(Integer)
+    error_code: Mapped[str | None] = mapped_column(Text)
+    last_polled_at: Mapped[str | None] = mapped_column(Text)
+    poll_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    __table_args__ = (UniqueConstraint("provider_id", "provider_job_id", name="uq_studio_task_provider_job"),
+                      CheckConstraint(_in("status", ("QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED")), name="ck_studio_task_status"))
+
+
+class StudioProviderEvent(_Stamped, Base):
+    __tablename__ = "studio_provider_events"
+    provider_id: Mapped[str] = mapped_column(Text, nullable=False)
+    event_id: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_job_id: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    outcome: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    __table_args__ = (UniqueConstraint("provider_id", "event_id", name="uq_studio_event_id"),)
+
+
+class StudioGenerationRecord(_Stamped, Base):
+    """Provenance of one finished job (immutable)."""
+    __tablename__ = "studio_generation_records"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    job_id: Mapped[str] = mapped_column(ForeignKey("studio_generation_jobs.id"), nullable=False, unique=True)
+    operation_type: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_id: Mapped[str] = mapped_column(Text, nullable=False)
+    model_id: Mapped[str] = mapped_column(Text, nullable=False)
+    model_version: Mapped[str] = mapped_column(Text, nullable=False)
+    prompt_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    params_json: Mapped[str] = mapped_column(Text, nullable=False)
+    references_json: Mapped[str] = mapped_column(Text, nullable=False)
+    estimated_fen: Mapped[int] = mapped_column(Integer, nullable=False)
+    actual_fen: Mapped[int] = mapped_column(Integer, nullable=False)
+    cost_basis: Mapped[str] = mapped_column(Text, nullable=False)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    output_storage_key: Mapped[str | None] = mapped_column(Text)
+    output_hash: Mapped[str | None] = mapped_column(Text)
+    output_info_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (CheckConstraint(_in("status", ("SUCCEEDED", "FAILED", "RESULT_INVALID")), name="ck_studio_genrec_status"),)
+
+
+class StudioBudgetReservation(_Stamped, Base):
+    __tablename__ = "studio_budget_reservations"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    job_id: Mapped[str] = mapped_column(ForeignKey("studio_generation_jobs.id"), nullable=False, unique=True)
+    amount_fen: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="RESERVED")
+    __table_args__ = (CheckConstraint(_in("status", ("RESERVED", "SETTLED", "RELEASED")), name="ck_studio_resv_status"),
+                      CheckConstraint("amount_fen > 0", name="ck_studio_resv_amount"),
+                      Index("ix_studio_resv_campaign", "campaign_id", "status"))
+
+
+class StudioCostLedger(_Stamped, Base):
+    """Append-only. Corrections are new ADJUSTMENT rows; nothing is ever overwritten."""
+    __tablename__ = "studio_cost_ledger"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    job_id: Mapped[str] = mapped_column(ForeignKey("studio_generation_jobs.id"), nullable=False)
+    entry_type: Mapped[str] = mapped_column(Text, nullable=False)
+    amount_fen: Mapped[int] = mapped_column(Integer, nullable=False)
+    provider_id: Mapped[str] = mapped_column(Text, nullable=False)
+    model_id: Mapped[str] = mapped_column(Text, nullable=False)
+    external_reference: Mapped[str] = mapped_column(Text, nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (CheckConstraint(_in("entry_type", ("SETTLEMENT", "ADJUSTMENT")), name="ck_studio_ledger_type"),
+                      UniqueConstraint("job_id", "external_reference", name="uq_studio_ledger_ref"),
+                      Index("ix_studio_ledger_campaign", "campaign_id"))

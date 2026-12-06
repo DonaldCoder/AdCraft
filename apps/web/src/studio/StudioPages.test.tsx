@@ -67,4 +67,18 @@ describe("Studio pages", () => {
     expect(screen.getByText(/阻断：RIGHTS_NOT_CLEARED/)).toBeTruthy();
     expect(screen.queryByText("提交 G3")).toBeNull();
   });
+
+  it("shows budget, capabilities and job states with reconciliation actions", async () => {
+    mockFetch({
+      "/campaigns/c1/budget": { limit_fen: 16000, settled_fen: 2800, reserved_fen: 3000, remaining_fen: 10200, currency: "CNY" },
+      "/capabilities": [{ code: "video.i2v", kind: "VIDEO", provider_id: "video-http", model_id: "m", price_unit: "PER_SECOND", price_fen: null, enabled: true }],
+      "/campaigns/c1/generation-jobs": [{ id: "j1", shot_id: "abcdef123", panel_code: null, capability_code: "video.i2v", status: "MANUAL_RECONCILIATION", error_code: "LOOKUP_UNSUPPORTED",
+        estimated_fen: 3000, attempt_count: 1, prompt_hash: "h", client_request_key: "k", reservation: { status: "RESERVED", amount_fen: 3000 }, attempts: [], task: null, record: null }],
+    });
+    render(<MemoryRouter initialEntries={["/campaigns/c1/generation"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/剩余 ¥102.00/)).toBeTruthy();
+    expect(screen.getByText(/未配置价格/)).toBeTruthy();
+    expect(screen.getByText("LOOKUP_UNSUPPORTED")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "确认已受理" })).toBeTruthy();
+  });
 });

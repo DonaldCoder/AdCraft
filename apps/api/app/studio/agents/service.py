@@ -10,12 +10,12 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.persistence.database import create_v2_database
+from app.studio.db import create_studio_database
 from app.studio.agents.gateway import LlmGateway
 
 
 def make_sessions(settings: Settings) -> Callable[[], contextlib.AbstractContextManager[Session]]:
-    database = create_v2_database(settings.media_data_dir)
+    database = create_studio_database(settings.media_data_dir)
 
     @contextlib.contextmanager
     def sessions() -> Iterator[Session]:

@@ -66,6 +66,7 @@ export function PipelinePage() {
             ))}</tbody></table>
           <Link to={`/studio/campaigns/${campaignId}/treatments`}>选择 Treatment</Link>{" · "}
           <Link to={`/studio/campaigns/${campaignId}/shots`}>镜头与 Prompt</Link>
+          {" "}<Link to={`/studio/campaigns/${campaignId}/generation`}>生成与预算</Link>
         </>
       )}</Async>
     </section>
@@ -165,8 +166,55 @@ export function ShotsPage() {
                   <button onClick={() => act(() => studioApi.requestG2(x.package!.id))}>提交 G2</button>
                   <button onClick={() => act(() => studioApi.compileShot(x.package!.id))}>编译 Prompt</button>
                   {x.compile?.status === "COMPILED" && <button onClick={() => act(() => studioApi.requestG3(x.compile!.id))}>提交 G3</button>}
+                  {x.compile?.status === "COMPILED" && <button onClick={() => act(() => studioApi.generateShot(x.id, x.compile!.id))}>生成</button>}
                 </>}</td></tr>
             ))}</tbody></table>
+        </>
+      )}</Async>
+    </section>
+  );
+}
+
+const yuan = (fen: number) => `¥${(fen / 100).toFixed(2)}`;
+
+export function GenerationPage() {
+  const { campaignId = "" } = useParams();
+  const r = useLoad(async () => ({
+    budget: await studioApi.budget(campaignId), caps: await studioApi.capabilities(), jobs: await studioApi.generationJobs(campaignId),
+  }), [campaignId]);
+  const [msg, setMsg] = useState("");
+  const act = async (fn: () => Promise<unknown>) => {
+    try { await fn(); setMsg(""); r.reload(); } catch (e) { setMsg((e as Error).message); }
+  };
+  return (
+    <section><h1>生成与预算</h1>
+      {msg && <p role="alert">{msg}</p>}
+      <button onClick={r.reload}>刷新</button>
+      <Async r={r}>{({ budget, caps, jobs }) => (
+        <>
+          <h2>预算（单片硬上限）</h2>
+          <p>上限 {yuan(budget.limit_fen)}；已结算 {yuan(budget.settled_fen)}；已预留 {yuan(budget.reserved_fen)}；剩余 {yuan(budget.remaining_fen)}</p>
+          <h2>能力注册表</h2>
+          <table><thead><tr><th>能力</th><th>Provider</th><th>模型</th><th>计价</th><th>启用</th></tr></thead>
+            <tbody>{caps.map((c) => <tr key={c.code}><td>{c.code}</td><td>{c.provider_id}</td><td>{c.model_id}</td>
+              <td>{c.price_fen === null ? "未配置价格（生成被阻断）" : `${yuan(c.price_fen)} / ${c.price_unit}`}</td><td>{c.enabled ? "是" : "否"}</td></tr>)}</tbody></table>
+          <h2>生成任务</h2>
+          {jobs.length === 0 ? <p>暂无生成任务。</p> : (
+            <table><thead><tr><th>对象</th><th>状态</th><th>尝试</th><th>Provider 任务</th><th>预估</th><th>实际</th><th>错误</th><th>操作</th></tr></thead>
+              <tbody>{jobs.map((j) => (
+                <tr key={j.id}><td>{j.shot_id ? `镜头 ${j.shot_id.slice(0, 6)}` : `面板 ${j.panel_code}`}</td><td>{j.status}</td><td>{j.attempt_count}</td>
+                  <td>{j.task?.provider_job_id ?? "-"}</td><td>{yuan(j.estimated_fen)}</td>
+                  <td>{j.record ? `${yuan(j.record.actual_fen)}（${j.record.cost_basis}）` : "-"}</td><td>{j.error_code ?? "-"}</td>
+                  <td>
+                    {["CREATED", "VALIDATED", "BUDGET_RESERVED", "SUBMITTED", "RUNNING"].includes(j.status) && <button onClick={() => act(() => studioApi.cancelJob(j.id))}>取消</button>}
+                    {j.status === "COLLECTING" && <button onClick={() => act(() => studioApi.retryCollect(j.id))}>重试下载</button>}
+                    {["MANUAL_RECONCILIATION", "SUBMIT_UNKNOWN"].includes(j.status) && <>
+                      <button onClick={() => { const id = window.prompt("Provider 控制台中的任务 ID"); if (id) void act(() => studioApi.manualReconcile(j.id, "ACCEPTED", "operator confirmed in provider console", id)); }}>确认已受理</button>
+                      <button onClick={() => act(() => studioApi.manualReconcile(j.id, "NOT_ACCEPTED", "operator confirmed not accepted"))}>确认未受理</button>
+                    </>}
+                  </td></tr>
+              ))}</tbody></table>
+          )}
         </>
       )}</Async>
     </section>

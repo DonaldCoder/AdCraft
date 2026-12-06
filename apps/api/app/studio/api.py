@@ -14,16 +14,19 @@ from sqlalchemy.orm import Session
 
 from app.api.v2.persistence import require_v2_persistence
 from app.core.config import Settings, get_settings
-from app.persistence.database import create_v2_database
+from app.studio.db import create_studio_database
 from app.studio import approvals, assets, campaigns, identity
 from app.studio.agents import gateway as llm_gateway
 from app.studio.agents import orchestrator, registry, runtime as agent_runtime
+from app.studio.generation import adapters as gen_adapters
+from app.studio.generation import ingest as gen_ingest
+from app.studio.generation import service as gen_service
 from app.studio.shots import service as shots_service
 from app.studio.models import StudioCampaign, StudioLlmProfile
 from app.studio.temporal.client import Starter, TemporalStarter
 from app.studio.core import Principal, authenticate, run_idempotent
 from app.studio.errors import StudioError
-from app.studio.storage import LocalObjectStorage, ObjectStorage
+from app.studio.storage import ObjectStorage, storage_from_environment
 
 router = APIRouter(prefix="/api/studio/v1", tags=["studio"], dependencies=[Depends(require_v2_persistence)])
 
@@ -37,7 +40,7 @@ class Ctx:
 
 
 def _storage(settings: Settings) -> ObjectStorage:
-    return LocalObjectStorage(settings.media_data_dir / "studio")
+    return storage_from_environment(settings.media_data_dir / "studio")
 
 
 def _secret(settings: Settings) -> str:
@@ -46,7 +49,7 @@ def _secret(settings: Settings) -> str:
 
 
 def _session(settings: Settings) -> Iterator[Session]:
-    database = create_v2_database(settings.media_data_dir)
+    database = create_studio_database(settings.media_data_dir)
     try:
         with database.session_factory() as session:
             with session.begin():
@@ -624,3 +627,145 @@ def llm_profile_create(body: LlmProfileBody, c: Ctx = Depends(ctx)) -> dict[str,
                                   secret_ref=body.secret_ref, price_in=body.price_in_fen_per_mtok, price_out=body.price_out_fen_per_mtok,
                                   params=body.params, is_default=body.is_workspace_default, fallback_profile_id=body.fallback_profile_id)
     return llm_gateway.profile_view(row)
+
+
+# ------------------------------------------------------------------ m4: generation, budget, webhooks
+class CapabilityBody(BaseModel):
+    model_id: str | None = None
+    model_version: str | None = None
+    price_fen: int | None = None
+    provider_id: str | None = None
+    enabled: bool | None = None
+    limits: dict[str, Any] | None = None
+    supports_webhook: bool | None = None
+    supports_request_key_lookup: bool | None = None
+
+
+class ShotGenerateBody(BaseModel):
+    compiled_prompt_id: str
+    capability_code: str = "video.i2v"
+
+
+class PanelGenerateBody(BaseModel):
+    prompt_artifact_id: str
+    aspect: str = "3:4"
+    capability_code: str = "image.panel"
+    panels: list[str] | None = None
+
+
+class IngestBody(BaseModel):
+    rights: dict[str, Any] | None = None
+    material_states: dict[str, str] | None = None
+
+
+class ManualReconcileBody(BaseModel):
+    resolution: str
+    reason: str
+    provider_job_id: str | None = None
+
+
+class AdjustmentBody(BaseModel):
+    amount_fen: int
+    reference: str
+    note: str = ""
+
+
+@router.get("/capabilities")
+def capabilities(c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return gen_service.list_capabilities(c.s, c.p)
+
+
+@router.put("/capabilities/{code}")
+def capability_update(code: str, body: CapabilityBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_service.update_capability(c.s, c.p, code, body.model_dump(exclude_unset=True))
+
+
+@router.post("/shots/{shot_id}/generate", status_code=201)
+def shot_generate(shot_id: str, body: ShotGenerateBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_service.create_video_job(c.s, c.p, shot_id, compiled_prompt_id=body.compiled_prompt_id, capability_code=body.capability_code)
+
+
+@router.post("/work-orders/{work_order_id}/generate", status_code=201)
+def work_order_generate(work_order_id: str, body: PanelGenerateBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_service.create_panel_jobs(c.s, c.p, work_order_id, prompt_artifact_id=body.prompt_artifact_id, aspect=body.aspect,
+                                         capability_code=body.capability_code, panels=body.panels)
+
+
+@router.post("/work-orders/{work_order_id}/ingest-generated")
+def work_order_ingest(work_order_id: str, body: IngestBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_ingest.ingest_generated_panels(c.s, c.p, c.storage, work_order_id, rights=body.rights, material_states=body.material_states)
+
+
+@router.get("/campaigns/{campaign_id}/generation-jobs")
+def generation_jobs(campaign_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return gen_service.list_jobs(c.s, c.p, campaign_id)
+
+
+@router.get("/campaigns/{campaign_id}/budget")
+def campaign_budget(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_service.campaign_budget(c.s, c.p, campaign_id)
+
+
+@router.get("/generation-jobs/{job_id}")
+def generation_job(job_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_service.get_job(c.s, c.p, job_id)
+
+
+@router.post("/generation-jobs/{job_id}/cancel")
+def generation_cancel(job_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_service.cancel_job(c.s, c.p, job_id)
+
+
+@router.post("/generation-jobs/{job_id}/manual-reconcile")
+def generation_manual_reconcile(job_id: str, body: ManualReconcileBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_service.manual_reconcile(c.s, c.p, job_id, resolution=body.resolution, reason=body.reason, provider_job_id=body.provider_job_id)
+
+
+@router.post("/generation-jobs/{job_id}/retry-collect")
+def generation_retry_collect(job_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_service.retry_collect(c.s, c.p, job_id)
+
+
+@router.post("/generation-jobs/{job_id}/cost-adjustments", status_code=201)
+def generation_adjustment(job_id: str, body: AdjustmentBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return gen_service.add_adjustment(c.s, c.p, job_id, amount_fen=body.amount_fen, reference=body.reference, note=body.note)
+
+
+WEBHOOK_TOLERANCE_S = 300
+
+
+@router.post("/webhooks/{provider_id}")
+async def provider_webhook(provider_id: str, request: Request, settings: Settings = Depends(get_settings)) -> JSONResponse:
+    """Verify (HMAC + timestamp window), de-duplicate by event id, update task status monotonically, never do media work here."""
+
+    import hashlib
+    import hmac
+    import json
+    import time
+
+    secret = gen_adapters.webhook_secret(provider_id)
+    if not secret:
+        raise StudioError("PROVIDER_NOT_CONFIGURED", "No webhook secret is configured for this provider.", 503)
+    body = await request.body()
+    timestamp = request.headers.get("x-studio-timestamp", "")
+    event_id = request.headers.get("x-studio-event-id", "")
+    signature = request.headers.get("x-studio-signature", "")
+    expected = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        raise StudioError("WEBHOOK_SIGNATURE_INVALID", "Signature does not match.", 401)
+    try:
+        age = abs(time.time() - float(timestamp))
+    except ValueError:
+        raise StudioError("WEBHOOK_TIMESTAMP_INVALID", "Timestamp is not a number.", 401) from None
+    if age > WEBHOOK_TOLERANCE_S:
+        raise StudioError("WEBHOOK_REPLAY_WINDOW", "Timestamp is outside the replay window.", 401)
+    if not event_id:
+        raise StudioError("WEBHOOK_EVENT_ID_REQUIRED", "X-Studio-Event-Id is required.", 400)
+    try:
+        payload = json.loads(body)
+        provider_job_id = str(payload["provider_job_id"])
+    except (ValueError, KeyError, TypeError):
+        raise StudioError("WEBHOOK_PAYLOAD_INVALID", "Body must be JSON with provider_job_id and status.", 422) from None
+    for session in _session(settings):
+        outcome = gen_service.provider_events_for_webhook(session, provider_id, event_id=event_id, provider_job_id=provider_job_id, payload=payload)
+    return JSONResponse(status_code=200, content=outcome)
