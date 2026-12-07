@@ -119,3 +119,47 @@ export type StudioVersionDetail = {
   manifest?: { coverage?: { missing: string[] } };
 };
 export type StudioBible = { id: string; key: string; version_no: number; content_hash: string; content: Record<string, unknown> };
+
+export type QaCheck = { code: string; status: string; problems?: string[]; reason?: string; evidence_frame_ids?: string[] };
+export type QaRunSummary = {
+  id: string; shot_id: string; round_no: number; parent_qa_run_id: string | null; media_hash: string; status: string; verdict: string;
+  derived_from: { op: string; source_hash: string } | null; check_summary: Record<string, string>;
+};
+export type QaRunDetail = QaRunSummary & {
+  checks: QaCheck[]; frames: Array<{ frame_id: string; t_ms: number }>; dimensions: Array<{ dimension: string; assessed: boolean; status?: string }>;
+  findings: Array<{ code: string; dimension: string; severity: string; source: string; evidence_frame_ids?: string[]; note?: string }>;
+  rework_plan: { targets: Array<{ action: string; defect_codes: string[] }> } | null;
+};
+export type ReworkRow = { id: string; shot_id: string; qa_run_id: string; round_no: number; kind: string; auto: boolean; status: string; revision_reason: string; decision: string | null };
+export type QualityLabShot = {
+  shot_id: string; shot_code: string; duration_ms: number; aspect: string; jobs: Array<{ id: string; status: string; prompt_hash: string }>;
+  qa_runs: QaRunSummary[]; reworks: ReworkRow[]; auto_rounds_used: number; auto_rounds_max: number;
+  selection: { qa_run_id: string; mode: string; reason: string; media_hash: string } | null;
+};
+export type QualityLab = { campaign_id: string; shots: QualityLabShot[]; ready_for_edl: boolean };
+export type DeliveryRow = {
+  id: string; status: string; error_code: string | null; final_hash: string | null; manifest_hash: string | null; g4_request_id: string | null;
+  probe: { width: number; height: number; duration_ms: number; codec: string } | null;
+  label_gate: Array<{ shot_code: string; status: string; problems: string[] }> | null;
+  manifest: { clips: Array<{ shot_code: string; qa_run_id: string; media_hash: string; prompt_hash: string; bundle_hash: string }>; budget: { limit_fen: number; settled_fen: number } } | null;
+};
+export type EdlRow = { id: string; version_no: number; content_hash: string; content: { clips: Array<{ shot_code: string; start_ms: number; end_ms: number }>; output: { width: number; height: number; duration_ms: number }; music: { source: string }; subtitles: unknown[] } };
+
+export const studioQaApi = {
+  qualityLab: (campaignId: string) => studioFetch<QualityLab>(`/campaigns/${campaignId}/quality-lab`),
+  qaRun: (id: string) => studioFetch<QaRunDetail>(`/qa-runs/${id}`),
+  qaFrameUrl: (runId: string, frameId: string) => `${BASE}/qa-runs/${runId}/frames/${frameId}`,
+  startQa: (shotId: string, spec: Record<string, unknown>) => studioFetch<QaRunSummary>(`/shots/${shotId}/qa-runs`, { method: "POST", body: JSON.stringify({ spec }) }),
+  reworkRun: (runId: string) => studioFetch<ReworkRow>(`/qa-runs/${runId}/rework`, { method: "POST" }),
+  manualRework: (runId: string) => studioFetch<ReworkRow>(`/qa-runs/${runId}/manual-rework`, { method: "POST" }),
+  decideRework: (id: string, decision: string, reason: string) => studioFetch<ReworkRow>(`/reworks/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, reason }) }),
+  selectClip: (runId: string, mode: "PASS" | "WAIVER", reason = "") => studioFetch<unknown>(`/qa-runs/${runId}/select`, { method: "POST", body: JSON.stringify({ mode, reason }) }),
+  buildEdl: (campaignId: string) => studioFetch<EdlRow>(`/campaigns/${campaignId}/edl`, { method: "POST" }),
+  latestEdl: (campaignId: string) => studioFetch<EdlRow>(`/campaigns/${campaignId}/edl`),
+  renderEdl: (edlId: string) => studioFetch<DeliveryRow>(`/edls/${edlId}/render`, { method: "POST" }),
+  deliveries: (campaignId: string) => studioFetch<DeliveryRow[]>(`/campaigns/${campaignId}/deliveries`),
+  requestG4: (id: string) => studioFetch<unknown>(`/deliveries/${id}/g4`, { method: "POST" }),
+  finalizeDelivery: (id: string) => studioFetch<DeliveryRow>(`/deliveries/${id}/finalize`, { method: "POST" }),
+  continueRework: (id: string) => studioFetch<ReworkRow>(`/reworks/${id}/continue`, { method: "POST" }),
+  downloadUrl: (id: string) => `${BASE}/deliveries/${id}/download`,
+};

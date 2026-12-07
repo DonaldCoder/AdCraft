@@ -82,3 +82,45 @@ describe("Studio pages", () => {
     expect(screen.getByRole("button", { name: "确认已受理" })).toBeTruthy();
   });
 });
+
+describe("Quality Lab and delivery pages", () => {
+  const labShot = { shot_id: "h1", shot_code: "SH-002", duration_ms: 2500, aspect: "9:16", jobs: [{ id: "j1", status: "SUCCEEDED", prompt_hash: "p" }],
+    qa_runs: [{ id: "q1", shot_id: "h1", round_no: 1, parent_qa_run_id: null, media_hash: "sha256:" + "b".repeat(64), status: "COMPLETE", verdict: "FAILED",
+      derived_from: { op: "COMPOSITE_L0", source_hash: "sha256:" + "c".repeat(64) }, check_summary: {} }],
+    reworks: [{ id: "w1", shot_id: "h1", qa_run_id: "q1", round_no: 3, kind: "ESCALATION", auto: true, status: "OPEN", revision_reason: "Two automatic rework rounds were used", decision: null }],
+    auto_rounds_used: 2, auto_rounds_max: 2, selection: null };
+
+  it("shows QA rounds, provenance and the escalation after two automatic rounds", async () => {
+    mockFetch({ "/campaigns/c1/quality-lab": { campaign_id: "c1", shots: [labShot], ready_for_edl: false } });
+    render(<MemoryRouter initialEntries={["/campaigns/c1/quality"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/自动返工 2\/2 轮/)).toBeTruthy();
+    expect(screen.getByText(/COMPOSITE_L0（源 cccccccccc）/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "批准追加一轮" })).toBeTruthy();
+    expect(screen.getByText(/暂不能生成 EDL/)).toBeTruthy();
+  });
+
+  it("opens a QA run with deterministic checks and evidence frame links", async () => {
+    mockFetch({
+      "/campaigns/c1/quality-lab": { campaign_id: "c1", shots: [labShot], ready_for_edl: false },
+      "/qa-runs/q1": { ...labShot.qa_runs[0], checks: [{ code: "LABEL_OCR", status: "FAIL", problems: ["BARCODE_NOT_DECODED"], evidence_frame_ids: ["f1000"] }],
+        frames: [{ frame_id: "f1000", t_ms: 1000 }], dimensions: [{ dimension: "PRODUCT_LABEL", assessed: true }], findings: [], rework_plan: null },
+    });
+    render(<MemoryRouter initialEntries={["/campaigns/c1/quality"]}><StudioRoutes /></MemoryRouter>);
+    (await screen.findByRole("button", { name: "详情与溯源" })).click();
+    expect(await screen.findByText("BARCODE_NOT_DECODED")).toBeTruthy();
+    expect(screen.getByText("f1000").getAttribute("href")).toBe("/api/studio/v1/qa-runs/q1/frames/f1000");
+  });
+
+  it("offers download only for a FINAL delivery and shows the label gate", async () => {
+    mockFetch({
+      "/campaigns/c1/deliveries": [{ id: "d1", status: "FINAL", error_code: null, final_hash: "sha256:" + "d".repeat(64), manifest_hash: "m", g4_request_id: "g",
+        probe: { width: 1080, height: 1920, duration_ms: 15000, codec: "h264" }, label_gate: [{ shot_code: "SH-002", status: "PASS", problems: [] }], manifest: null }],
+      "/campaigns/c1/edl": { id: "e1", version_no: 1, content_hash: "sha256:" + "e".repeat(64), content: { clips: [], output: { width: 1080, height: 1920, duration_ms: 15000 }, music: { source: "SYNTH_TEST_TONE" }, subtitles: [] } },
+      "/campaigns/c1/budget": { limit_fen: 16000, settled_fen: 12000, reserved_fen: 0, remaining_fen: 4000, currency: "CNY" },
+    });
+    render(<MemoryRouter initialEntries={["/campaigns/c1/delivery"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/1080×1920 · 15000 ms/)).toBeTruthy();
+    expect(screen.getByText(/SH-002 PASS/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "下载成片" }).getAttribute("href")).toBe("/api/studio/v1/deliveries/d1/download");
+  });
+});

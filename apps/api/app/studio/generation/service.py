@@ -335,7 +335,7 @@ def _rights_ok(s: Session, version_id: str) -> bool:
 
 
 def create_video_job(s: Session, p: Principal, shot_id: str, *, compiled_prompt_id: str, capability_code: str = "video.i2v",
-                     environ: Mapping[str, str] | None = None) -> dict[str, Any]:
+                     environ: Mapping[str, str] | None = None, rework: dict[str, Any] | None = None) -> dict[str, Any]:
     p.require("write")
     shot = get_scoped(s, StudioShot, p, shot_id, "SHOT_NOT_FOUND")
     compiled = get_scoped(s, StudioCompiledPrompt, p, compiled_prompt_id, "COMPILED_PROMPT_NOT_FOUND")
@@ -360,6 +360,8 @@ def create_video_job(s: Session, p: Principal, shot_id: str, *, compiled_prompt_
     cap = _capability(s, p, capability_code, "VIDEO")
     _require_provider(cap, environ)
     params = {"duration_ms": shot.duration_ms, "aspect": shot.aspect, "model_id": cap.model_id, "model_version": cap.model_version, "candidate_count": 1}
+    if rework:
+        params["rework"] = rework
     pinned = [{"role": r["role"], "asset_version_id": r["asset_version_id"], "panel_code": r["panel_code"], "panel_hash": r.get("panel_hash") or r.get("content_hash")} for r in refs]
     key = f"generation:{shot.id}:{prompt.prompt_hash}:{cap.model_id}:{d.hash_json(params)}"
     result, created = _create_job(s, p, cap=cap, campaign_id=shot.campaign_id, shot_id=shot.id, work_order_id=None, panel_code=None, prompt=prompt,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { AgentRegistryPage, CampaignListPage, GenerationPage, LlmSettingsPage, PipelinePage, ShotsPage, TaskRunsPage, TreatmentPage } from "./StudioAgentPages";
+import { DeliveryPage, QualityLabPage } from "./StudioQaPages";
 import { Link, NavLink, Outlet, Route, Routes, useParams } from "react-router-dom";
 import {
   loadSession, saveSession, studioApi, studioFetch,
@@ -189,6 +190,8 @@ export function StudioRoutes() {
         <Route path="campaigns/:campaignId/treatments" element={<TreatmentPage />} />
         <Route path="campaigns/:campaignId/shots" element={<ShotsPage />} />
         <Route path="campaigns/:campaignId/generation" element={<GenerationPage />} />
+        <Route path="campaigns/:campaignId/quality" element={<QualityLabPage />} />
+        <Route path="campaigns/:campaignId/delivery" element={<DeliveryPage />} />
         <Route path="agent-tasks/:taskId" element={<TaskRunsPage />} />
         <Route path="agents" element={<AgentRegistryPage />} />
         <Route path="llm" element={<LlmSettingsPage />} />
