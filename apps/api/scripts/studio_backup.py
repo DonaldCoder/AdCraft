@@ -117,9 +117,13 @@ def restore(src: Path, force: bool) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("backup"); b.add_argument("--out", type=Path, required=True)
-    r = sub.add_parser("restore"); r.add_argument("--src", type=Path, required=True); r.add_argument("--force", action="store_true")
-    v = sub.add_parser("verify"); v.add_argument("--src", type=Path, required=True)
+    b = sub.add_parser("backup")
+    b.add_argument("--out", type=Path, required=True)
+    r = sub.add_parser("restore")
+    r.add_argument("--src", type=Path, required=True)
+    r.add_argument("--force", action="store_true")
+    v = sub.add_parser("verify")
+    v.add_argument("--src", type=Path, required=True)
     args = parser.parse_args()
     if args.cmd == "backup":
         manifest = backup(args.out)

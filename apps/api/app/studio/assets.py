@@ -615,7 +615,6 @@ def reuse_check(s: Session, p: Principal, work_order_id: str) -> dict[str, Any]:
     needed = {x.panel_code for x in wo_panels if x.required}
     wanted_parents = sorted(r["version_id"] for r in (req.get("parent_refs") or []))
     today = d.now_iso()[:10]
-    campaign = s.get(StudioCampaign, wo.campaign_id)
     candidates = list(s.scalars(select(StudioAssetVersion).join(StudioAsset, StudioAsset.id == StudioAssetVersion.asset_id).where(
         StudioAsset.workspace_id == p.workspace_id, StudioAsset.asset_type == wo.asset_type,
         *( [StudioAsset.id == wo.asset_id] if wo.asset_id else [] ))))

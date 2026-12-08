@@ -14,17 +14,17 @@ from sqlalchemy.exc import DBAPIError
 from app.studio.media import labels
 from tests.studio import fakellm
 from tests.studio import qa_media as qm
-from tests.studio.test_m3_shots import shots_ready  # noqa: F401  (fixture)
+from tests.studio.test_m3_shots import shots_ready as _shots_ready_fixture  # noqa: F401  (fixture)
 from tests.studio.test_m4_generation import (  # noqa: F401  (fixtures + helpers)
     approve_shot,
-    env,
-    fake,
+    env as _env_fixture,
+    fake as _fake_fixture,
     finish_remote,
     image_fake,
     make_due,
     provider_env,
     run,
-    storage,
+    storage as _storage_fixture,
 )
 
 DURATIONS = [2.5, 2.0, 3.5, 2.5, 2.5, 2.0]
@@ -46,7 +46,7 @@ def ocr():
 
 
 @pytest.fixture
-def qa_env(crafted, shots_ready):  # noqa: F811
+def qa_env(crafted, shots_ready):
     return shots_ready[0]
 
 

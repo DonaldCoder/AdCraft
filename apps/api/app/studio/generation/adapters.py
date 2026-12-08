@@ -102,7 +102,10 @@ class HttpProviderAdapter:
         self.provider_id = provider_id
         env = environ if environ is not None else os.environ
         prefix = "STUDIO_PROVIDER_" + provider_id.upper().replace("-", "_") + "_"
-        get = lambda name, default="": env.get(prefix + name, default)
+
+        def get(name: str, default: str = "") -> str:
+            return env.get(prefix + name, default)
+
         self.base_url = get("BASE_URL").rstrip("/")
         self._api_key = get("API_KEY")
         self.submit_path = get("SUBMIT_PATH", "/v1/generations")

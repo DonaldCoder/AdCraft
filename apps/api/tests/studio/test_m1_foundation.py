@@ -102,7 +102,7 @@ def _db_path(studio):
 
 
 def _approve_and_lock(studio, version_id, producer="EDITOR", gate="ASSET_LOCK"):
-    asset_ver = studio.call("GET", "/assets", expect=200)  # smoke
+    studio.call("GET", "/assets", expect=200)  # smoke
     row = studio.call("POST", "/approvals", producer, 201, json={"gate_code": gate, "artifact_type": "ASSET_VERSION", "artifact_version_id": version_id, "lock_on_approval": True}).json()
     return row
 
@@ -116,7 +116,6 @@ def test_approval_lock_flow_and_guards(studio):
     cid = studio.campaign()
     asset_id, ver = studio.asset_version("PERSONA_MASTER", "FRONT", 20, campaign_id=cid)
     req = _approve_and_lock(studio, ver)
-    detail = studio.call("GET", f"/versions/x", expect=None) if False else None
     # producer cannot approve own; wrong hash is refused; rights must be cleared first
     version = studio.call("GET", f"/assets/{asset_id}/versions/{ver}", expect=200).json()
     body = {"decision": "APPROVED", "artifact_version_id": ver, "content_hash": version["content_hash"]}

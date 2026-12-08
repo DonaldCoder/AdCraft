@@ -8,7 +8,6 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
-from app.studio import approvals
 from app.studio.agents import gateway as gw
 from app.studio.agents import orchestrator, registry, runtime, service
 from app.studio.errors import StudioError
@@ -194,7 +193,6 @@ def test_request_key_replay_does_not_bill_twice(env):
         key = s.scalar(select(StudioLlmCall.request_key))
         total = s.scalar(text("select sum(cost_fen) from studio_llm_calls"))
     n = len(env.fake.requests)
-    again = env.gateway  # same key path through the ledger
     with env.sessions() as s:
         assert s.scalar(select(StudioLlmCall).where(StudioLlmCall.request_key == key)) is not None
     out = env.run(tid)  # already SUCCEEDED -> replay, no new call
@@ -223,8 +221,8 @@ def test_fallback_profile_only_for_transient_errors(studio):
         ws = studio.ws
         env.environ.update({"K1": "k", "K2": "k"})
         fb = gw.put_profile(s, ws, name="fb", preset="openrouter", base_url="https://openrouter.ai/api/v1", model="fb", secret_ref="K2", resolver=resolver)
-        main = gw.put_profile(s, ws, name="main", preset="302ai", base_url="https://api.302.ai/v1", model="main", secret_ref="K1", is_default=True,
-                              fallback_profile_id=fb.id, resolver=resolver)
+        gw.put_profile(s, ws, name="main", preset="302ai", base_url="https://api.302.ai/v1", model="main", secret_ref="K1", is_default=True,
+                       fallback_profile_id=fb.id, resolver=resolver)
     out = env.run(env.advance()["ready"][0])
     assert out["status"] == "SUCCEEDED"
     assert [r["body"]["model"] for r in fake.requests] == ["main", "fb"]
@@ -247,7 +245,6 @@ def test_endpoint_rejects_private_resolution_and_allows_dev_local():
 
 
 def test_llm_profile_api_stores_only_secret_reference(studio):
-    r = studio.call("POST", "/llm-profiles", "OWNER", 201, json={"name": "p", "preset": "openrouter", "base_url": "https://openrouter.ai/api/v1", "model": "m", "secret_ref": "OPENROUTER_API_KEY"}) if False else None
     studio.call("POST", "/llm-profiles", "EDITOR", 403, json={"name": "p", "preset": "openrouter", "base_url": "https://openrouter.ai/api/v1", "model": "m"})
     studio.call("POST", "/llm-profiles", "OWNER", 422, json={"name": "p", "preset": "openrouter", "base_url": "https://evil.example/v1", "model": "m"})
     studio.call("POST", "/llm-profiles", "OWNER", 422, json={"name": "p2", "preset": "openrouter", "base_url": "https://openrouter.ai/api/v1", "model": "m", "secret_ref": "sk-live-abc"})
@@ -257,8 +254,12 @@ def test_oversized_budget_plan_is_rejected_before_work_orders(studio):
     big = [{"item_id": "i1", "asset_type": "PERSONA_MASTER", "agent_id": "A4", "operation": "CREATE", "requirements": {}, "depends_on": [], "acceptance": ["x"], "estimated_cost_fen": 16001}]
     env = Env(studio, FakeLlm(plan_items=big))
     to_g1(env)
-    approve_gate(studio, "PRODUCT_FACT"); env.advance(); approve_gate(studio, "CLAIM"); env.advance()
-    studio.call("POST", f"/campaigns/{env.campaign}/treatment-selection", "EDITOR", 201, json={"treatment_id": "t1"}); env.advance()
+    approve_gate(studio, "PRODUCT_FACT")
+    env.advance()
+    approve_gate(studio, "CLAIM")
+    env.advance()
+    studio.call("POST", f"/campaigns/{env.campaign}/treatment-selection", "EDITOR", 201, json={"treatment_id": "t1"})
+    env.advance()
     approve_gate(studio, "G1")
     view = env.drain_until_blocked() if hasattr(env, "drain_until_blocked") else None
     for _ in range(5):
@@ -276,7 +277,10 @@ def test_plan_validation_rules(studio):
     with env.sessions() as s:
         from app.studio.models import StudioCampaign
         c = s.get(StudioCampaign, env.campaign)
-        item = lambda i, t, a, deps=(): {"item_id": i, "asset_type": t, "agent_id": a, "operation": "CREATE", "requirements": {}, "depends_on": list(deps), "acceptance": ["x"], "estimated_cost_fen": 1}
+
+        def item(i, t, a, deps=()):
+            return {"item_id": i, "asset_type": t, "agent_id": a, "operation": "CREATE", "requirements": {}, "depends_on": list(deps), "acceptance": ["x"], "estimated_cost_fen": 1}
+
         assert orchestrator.validate_plan(s, c, {"items": [item("a", "BACKGROUND", "A4")]}) == ["AGENT_MISMATCH:a"]
         assert "DEPENDENCY_CYCLE" in orchestrator.validate_plan(s, c, {"items": [item("a", "BACKGROUND", "A5", ["b"]), item("b", "ANCHOR_MAP", "A5", ["a"])]})
         assert orchestrator.validate_plan(s, c, {"items": [item("a", "PRODUCT_VISUAL", "A6")]}) == []

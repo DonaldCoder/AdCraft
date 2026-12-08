@@ -52,7 +52,7 @@ def to_assets_done(env):
     assert view["stage"] == "ASSET_PRODUCTION_DONE"
 
 
-@pytest.fixture
+@pytest.fixture(name="shots_ready")
 def shots_ready(env):
     to_assets_done(env)
     ids = locked_assets(env.studio, env.campaign)

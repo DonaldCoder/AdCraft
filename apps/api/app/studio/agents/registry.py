@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.studio import domain as d
 from app.studio.agents.schemas import ARTIFACT_SCHEMAS, ENVELOPE_SCHEMA, SCHEMA_VERSION
-from app.studio.core import Principal, audit
+from app.studio.core import Principal
 from app.studio.errors import StudioError
 from app.studio.models import StudioAgentBinding, StudioAgentDefinition, StudioCampaign
 

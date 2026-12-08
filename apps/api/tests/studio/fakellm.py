@@ -12,14 +12,15 @@ FACT_OK = {"fact_id": "f1", "statement": "Net weight 50g", "status": "CONFIRMED_
 
 
 def sample(kind: str, ctx: dict[str, Any]) -> dict[str, Any]:
-    t = lambda i: {"treatment_id": f"t{i}", "title": f"T{i}", "logline": "l", "beats": ["b"], "claims_used": [], "asset_gaps": [], "feasibility": "ok"}
+    def t(i: int) -> dict[str, Any]:
+        return {"treatment_id": f"t{i}", "title": f"T{i}", "logline": "l", "beats": ["b"], "claims_used": [], "asset_gaps": [], "feasibility": "ok"}
+
     dims = {k: 5 for k in ["audience_relevance", "product_expression", "claim_risk", "asset_gap", "shot_generatability", "cost", "complexity"]}
     plan_items = ctx.get("plan_items") or [
         {"item_id": "i1", "asset_type": "PERSONA_MASTER", "agent_id": "A4", "operation": "CREATE", "requirements": {}, "depends_on": [], "acceptance": ["front"], "estimated_cost_fen": 3000},
         {"item_id": "i2", "asset_type": "BACKGROUND", "agent_id": "A5", "operation": "CREATE", "requirements": {}, "depends_on": [], "acceptance": ["wide"], "estimated_cost_fen": 3000},
         {"item_id": "i3", "asset_type": "PRODUCT_VISUAL", "agent_id": "A6", "operation": "CREATE", "requirements": {}, "depends_on": [], "acceptance": ["label"], "estimated_cost_fen": 4000},
     ]
-    obj = {"type": "object"}
     table = {
         "BriefAnalysis": {"goal": "launch", "constraints": [], "missing_fields": [], "conflicts": [], "assumptions": []},
         "ProductIntelligence": {"product_name": "Cream", "category": "skincare", "packaging": {}, "sources": ["s"], "unknowns": ["shelf life"]},
@@ -62,7 +63,10 @@ def shot_refs(ctx: dict[str, Any]) -> list[dict[str, str]]:
     """References are taken only from the locked versions pinned in the task params."""
 
     assets = ctx["params"]["available_assets"]
-    pick = lambda kind, panel: next(a for a in assets if a["asset_type"] == kind and panel in a["panels"])
+
+    def pick(kind: str, panel: str) -> dict[str, Any]:
+        return next(a for a in assets if a["asset_type"] == kind and panel in a["panels"])
+
     return [{"role": "persona", "asset_version_id": pick("PERSONA_MASTER", "FRONT")["asset_version_id"], "panel_code": "FRONT"},
             {"role": "background", "asset_version_id": pick("BACKGROUND", "WIDE")["asset_version_id"], "panel_code": "WIDE"},
             {"role": "label", "asset_version_id": pick("PRODUCT_VISUAL", "LABEL-L0")["asset_version_id"], "panel_code": "LABEL-L0"}]

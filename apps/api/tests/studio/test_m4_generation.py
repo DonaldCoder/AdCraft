@@ -10,7 +10,6 @@ import hmac
 import json
 import threading
 import time
-from datetime import timedelta
 
 import httpx
 import pytest
@@ -21,16 +20,14 @@ from app.studio.generation import adapters as ad
 from app.studio.generation import service as svc
 from app.studio.generation import worker
 from app.studio.models import (
-    StudioCostLedger,
     StudioGenerationJob,
-    StudioProviderAttempt,
     StudioSubmissionIntent,
 )
 from app.studio.storage import LocalObjectStorage
 from tests.studio.conftest import make_png
 from tests.studio.fakellm import FakeLlm
-from tests.studio.test_m2_agents import Env, approve_gate
-from tests.studio.test_m3_shots import shots_ready  # noqa: F401  (fixture)
+from tests.studio.test_m2_agents import Env
+from tests.studio.test_m3_shots import shots_ready as _shots_ready_fixture  # noqa: F401  (fixture)
 
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
 
@@ -87,7 +84,7 @@ class FakeAdapter:
         self._by_id(provider_job_id)["status"] = "CANCELLED"
 
 
-@pytest.fixture
+@pytest.fixture(name="env")
 def env(studio):
     return Env(studio, FakeLlm())
 
@@ -105,7 +102,7 @@ def provider_env(monkeypatch):
     ad.OVERRIDES.clear()
 
 
-@pytest.fixture
+@pytest.fixture(name="fake")
 def fake(provider_env):
     return provider_env
 
@@ -115,7 +112,7 @@ def image_fake():
     return ad.OVERRIDES["image-http"]
 
 
-@pytest.fixture
+@pytest.fixture(name="storage")
 def storage(studio):
     return LocalObjectStorage(studio.settings.media_data_dir / "studio")
 
