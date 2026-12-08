@@ -88,8 +88,12 @@ export async function generateRuntimeManifest(
       version: skillManifest.version as string,
     })),
   });
-  await writeFile(options.outputPath, `${canonicalJson(manifest)}\n`, "utf8");
+  await writeFile(options.outputPath, serializeRuntimeManifest(manifest), "utf8");
   return manifest;
+}
+
+export function serializeRuntimeManifest(manifest: PiRuntimeManifest): string {
+  return `${canonicalJson(manifest)}\n`;
 }
 
 function digest(value: unknown): string {
