@@ -30,12 +30,20 @@ export function StudioLayout() {
     ["/studio", "总览"], ["/studio/personas", "人物"], ["/studio/products", "产品"], ["/studio/backgrounds", "背景"],
     ["/studio/bibles", "Production Bible"], ["/studio/campaigns", "Campaign"], ["/studio/agents", "Agent"], ["/studio/llm", "模型"], ["/studio/approvals", "审批"], ["/studio/settings", "设置"],
   ];
+  const hasToken = Boolean(loadSession().token);
   return (
     <div style={{ display: "flex", minHeight: "100vh" }}>
       <nav aria-label="Studio" style={{ width: 180, padding: 16, display: "grid", alignContent: "start", gap: 8 }}>
         {links.map(([to, label]) => <NavLink key={to} to={to} end={to === "/studio"}>{label}</NavLink>)}
       </nav>
-      <main style={{ flex: 1, padding: 24 }}><Outlet /></main>
+      <main style={{ flex: 1, padding: 24 }}>
+        {!hasToken && (
+          <p role="status" style={{ padding: 12, marginBottom: 16, border: "1px solid #d97706", borderRadius: 6 }}>
+            尚未配置访问凭证，请先 <Link to="/studio/settings">前往设置页初始化 Workspace 或填写 API Token</Link>。
+          </p>
+        )}
+        <Outlet />
+      </main>
     </div>
   );
 }
@@ -159,10 +167,205 @@ export function ApprovalsPage() {
 
 export function SettingsPage() {
   const [session, setSession] = useState(loadSession());
-  const brand = useLoad(() => studioApi.brandProfile().catch(() => ({})), []);
+  const [boot, setBoot] = useState({ workspace_name: "AdCraft Studio", slug: "studio", email: "owner@example.com", display_name: "Owner" });
+  const [newMember, setNewMember] = useState({ email: "", display_name: "", role: "EDITOR" });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [issuedToken, setIssuedToken] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const me = useLoad(() => (loadSession().token ? studioApi.me() : Promise.resolve(null)), [session.token, session.workspaceId]);
+  const roles = useLoad(() => (loadSession().token ? studioApi.roles() : Promise.resolve([])), [session.token, session.workspaceId]);
+  const members = useLoad(() => (loadSession().token ? studioApi.members() : Promise.resolve([])), [session.token, session.workspaceId]);
+  const brand = useLoad(() => studioApi.brandProfile().catch(() => ({})), [session.token, session.workspaceId]);
+
+  const isOwner = Boolean(me.data?.capabilities.includes("admin"));
+  const reloadAll = () => { me.reload(); roles.reload(); members.reload(); brand.reload(); };
+
+  async function runAction(fn: () => Promise<void>) {
+    setNotice(null);
+    setErrMsg(null);
+    try {
+      await fn();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleBootstrap(e: React.FormEvent) {
+    e.preventDefault();
+    await runAction(async () => {
+      const res = await studioApi.bootstrap(boot);
+      const next = { token: res.token, workspaceId: res.workspace_id };
+      saveSession(next);
+      setSession(next);
+      setIssuedToken(null);
+      setNotice(`Workspace 已初始化（${res.workspace_id}），OWNER 凭证已保存到当前浏览器。`);
+    });
+  }
+
+  async function handleAddMember(e: React.FormEvent) {
+    e.preventDefault();
+    await runAction(async () => {
+      const res = await studioApi.addMember(newMember);
+      setNewMember({ email: "", display_name: "", role: "EDITOR" });
+      setIssuedToken(res.token);
+      setNotice(`已添加成员（角色：${res.role}），请复制一次性 Token 交给对方。`);
+      members.reload();
+    });
+  }
+
+  async function handleLogout() {
+    await runAction(async () => {
+      await studioApi.logout().catch(() => undefined);
+      const empty = { token: "", workspaceId: "" };
+      saveSession(empty);
+      setSession(empty);
+      setIssuedToken(null);
+      setNotice("当前 Token 已吊销并退出登录。");
+    });
+  }
+
   return (
-    <section><h1>设置</h1>
-      <form onSubmit={(e) => { e.preventDefault(); saveSession(session); brand.reload(); }}>
+    <section><h1>设置与权限管理（RBAC）</h1>
+      {notice && <p role="status">{notice}</p>}
+      {errMsg && <p role="alert">操作失败：{errMsg}</p>}
+      {issuedToken && (
+        <div role="status" style={{ padding: 10, marginBottom: 16, border: "1px solid #0284c7", borderRadius: 6 }}>
+          <span>新成员/轮换后的一次性 Token 已生成（关闭后不再显示）。</span>{" "}
+          <button type="button" onClick={() => { navigator.clipboard?.writeText(issuedToken); setNotice("Token 已复制到剪贴板。"); }}>复制 Token</button>{" "}
+          <button type="button" onClick={() => setIssuedToken(null)}>隐藏</button>
+        </div>
+      )}
+
+      {me.data && (
+        <div style={{ marginBottom: 24, padding: 12, border: "1px solid #e5e7eb", borderRadius: 6 }}>
+          <h2>当前身份</h2>
+          <p>
+            <strong>{me.data.display_name ?? me.data.user_id}</strong>（{me.data.email ?? "—"}） · 角色：<strong>{me.data.role}</strong> · Workspace：<strong>{me.data.workspace_name ?? me.data.workspace_id}</strong>
+          </p>
+          <p>权限：{me.data.capabilities.join(", ")}</p>
+          {me.data.workspaces.length > 1 && (
+            <label style={{ marginRight: 12 }}>
+              切换 Workspace{" "}
+              <select
+                value={session.workspaceId}
+                onChange={(e) => { const next = { ...session, workspaceId: e.target.value }; saveSession(next); setSession(next); }}
+              >
+                {me.data.workspaces.map((w) => <option key={w.workspace_id} value={w.workspace_id}>{w.name} ({w.role})</option>)}
+              </select>
+            </label>
+          )}
+          <button type="button" onClick={handleLogout}>退出登录（吊销当前 Token）</button>
+        </div>
+      )}
+
+      {me.data && (
+        <div style={{ marginBottom: 24 }}>
+          <h2>Workspace 成员与角色</h2>
+          {roles.data && roles.data.length > 0 && (
+            <ul>
+              {roles.data.map((r) => <li key={r.role}><strong>{r.role}</strong>：{r.description}（{r.capabilities.join(", ")}）</li>)}
+            </ul>
+          )}
+          <Async result={members}>{(rows) => (
+            <table>
+              <thead><tr><th>成员</th><th>邮箱</th><th>角色</th><th>状态</th>{isOwner && <th>管理操作</th>}</tr></thead>
+              <tbody>
+                {rows.map((m) => {
+                  const isService = m.kind === "SERVICE" || m.role === "SYSTEM";
+                  return (
+                    <tr key={m.user_id}>
+                      <td>{m.display_name}</td>
+                      <td>{m.email}</td>
+                      <td>
+                        {isOwner && !isService ? (
+                          <select
+                            aria-label={`角色 ${m.email}`}
+                            value={m.role}
+                            onChange={(e) => {
+                              const nextRole = e.target.value;
+                              runAction(async () => {
+                                await studioApi.updateMember(m.user_id, { role: nextRole });
+                                setNotice(`已将 ${m.display_name} 角色更新为 ${nextRole}。`);
+                                reloadAll();
+                              });
+                            }}
+                          >
+                            {["OWNER", "EDITOR", "REVIEWER", "VIEWER"].map((role) => <option key={role} value={role}>{role}</option>)}
+                          </select>
+                        ) : m.role}
+                      </td>
+                      <td>{m.status}</td>
+                      {isOwner && (
+                        <td>
+                          {!isService && (
+                            <>
+                              <button type="button" onClick={() => runAction(async () => {
+                                const nextStatus = m.status === "ACTIVE" ? "DISABLED" : "ACTIVE";
+                                await studioApi.updateMember(m.user_id, { status: nextStatus });
+                                setNotice(`已将 ${m.display_name} 状态设为 ${nextStatus}。`);
+                                members.reload();
+                              })}>{m.status === "ACTIVE" ? "禁用" : "启用"}</button>{" "}
+                              <button type="button" onClick={() => runAction(async () => {
+                                const res = await studioApi.rotateMemberToken(m.user_id);
+                                if (m.user_id === me.data?.user_id) {
+                                  const next = { ...session, token: res.token };
+                                  saveSession(next);
+                                  setSession(next);
+                                  setNotice("已轮换你的 Token 并自动更新当前浏览器会话。");
+                                } else {
+                                  setIssuedToken(res.token);
+                                  setNotice(`已轮换 ${m.display_name} 的 Token，旧 Token 已失效。`);
+                                }
+                              })}>轮换 Token</button>{" "}
+                              <button type="button" onClick={() => runAction(async () => {
+                                await studioApi.removeMember(m.user_id);
+                                setNotice(`已移除成员 ${m.display_name}。`);
+                                members.reload();
+                              })}>移除</button>
+                            </>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}</Async>
+
+          {isOwner && (
+            <form onSubmit={handleAddMember} style={{ display: "grid", gap: 8, maxWidth: 420, marginTop: 16 }}>
+              <h3>添加成员</h3>
+              <label>邮箱 <input type="email" value={newMember.email} onChange={(e) => setNewMember({ ...newMember, email: e.target.value })} required /></label>
+              <label>显示名称 <input value={newMember.display_name} onChange={(e) => setNewMember({ ...newMember, display_name: e.target.value })} required /></label>
+              <label>角色
+                <select value={newMember.role} onChange={(e) => setNewMember({ ...newMember, role: e.target.value })}>
+                  {["OWNER", "EDITOR", "REVIEWER", "VIEWER"].map((role) => <option key={role} value={role}>{role}</option>)}
+                </select>
+              </label>
+              <button type="submit">添加成员</button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {!me.data && (
+        <>
+          <h2>首次初始化 Workspace</h2>
+          <p>仅在尚未创建任何 Workspace 时可用；成功后会自动把 OWNER 凭证保存到当前浏览器。</p>
+          <form onSubmit={handleBootstrap} style={{ display: "grid", gap: 8, maxWidth: 420, marginBottom: 24 }}>
+            <label>Workspace 名称 <input value={boot.workspace_name} onChange={(e) => setBoot({ ...boot, workspace_name: e.target.value })} required /></label>
+            <label>Slug <input value={boot.slug} onChange={(e) => setBoot({ ...boot, slug: e.target.value })} required /></label>
+            <label>Owner 邮箱 <input type="email" value={boot.email} onChange={(e) => setBoot({ ...boot, email: e.target.value })} required /></label>
+            <label>显示名称 <input value={boot.display_name} onChange={(e) => setBoot({ ...boot, display_name: e.target.value })} required /></label>
+            <button type="submit">初始化 Workspace</button>
+          </form>
+        </>
+      )}
+
+      <h2>手动填写会话凭证</h2>
+      <form onSubmit={(e) => { e.preventDefault(); saveSession(session); reloadAll(); }}>
         <label>API Token <input type="password" value={session.token} onChange={(e) => setSession({ ...session, token: e.target.value })} /></label>
         <label>Workspace ID <input value={session.workspaceId} onChange={(e) => setSession({ ...session, workspaceId: e.target.value })} /></label>
         <button type="submit">保存</button>

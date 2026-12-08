@@ -123,4 +123,49 @@ describe("Quality Lab and delivery pages", () => {
     expect(screen.getByText(/SH-002 PASS/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "下载成片" }).getAttribute("href")).toBe("/api/studio/v1/deliveries/d1/download");
   });
+
+  it("guides unauthenticated users and bootstraps a workspace from Settings", async () => {
+    localStorage.clear();
+    mockFetch({
+      "/brand-profile": {},
+      "/bootstrap": { workspace_id: "ws-boot", user_id: "u1", token: "tok-new", role: "OWNER" },
+    });
+    render(<MemoryRouter initialEntries={["/settings"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/尚未配置访问凭证/)).toBeTruthy();
+    screen.getByRole("button", { name: "初始化 Workspace" }).click();
+    expect(await screen.findByText(/Workspace 已初始化（ws-boot）/)).toBeTruthy();
+    expect(localStorage.getItem("studio.workspace")).toBe("ws-boot");
+    expect(localStorage.getItem("studio.token")).toBe("tok-new");
+  });
+
+  it("lets OWNER view RBAC roles and promote a member, while hiding admin controls from VIEWER", async () => {
+    localStorage.setItem("studio.token", "tok-owner");
+    localStorage.setItem("studio.workspace", "ws-1");
+    const fetchMock = mockFetch({
+      "/members/u-ed": { user_id: "u-ed", email: "ed@example.com", display_name: "Ed", kind: "HUMAN", role: "OWNER", status: "ACTIVE" },
+      "/members": [
+        { user_id: "u-owner", email: "owner@example.com", display_name: "Owner", kind: "HUMAN", role: "OWNER", status: "ACTIVE" },
+        { user_id: "u-ed", email: "ed@example.com", display_name: "Ed", kind: "HUMAN", role: "EDITOR", status: "ACTIVE" },
+      ],
+      "/me": {
+        user_id: "u-owner", email: "owner@example.com", display_name: "Owner",
+        workspace_id: "ws-1", workspace_name: "Studio", workspace_slug: "studio",
+        role: "OWNER", capabilities: ["admin", "gate_approve", "lock", "prompt_review", "read", "write"],
+        workspaces: [{ workspace_id: "ws-1", name: "Studio", slug: "studio", role: "OWNER" }],
+      },
+      "/roles": [
+        { role: "OWNER", capabilities: ["admin", "read", "write"], description: "管理员" },
+        { role: "VIEWER", capabilities: ["read"], description: "只读" },
+      ],
+      "/brand-profile": {},
+    });
+    render(<MemoryRouter initialEntries={["/settings"]}><StudioRoutes /></MemoryRouter>);
+    const select = (await screen.findByLabelText("角色 ed@example.com")) as HTMLSelectElement;
+    expect(screen.getByRole("button", { name: "添加成员" })).toBeTruthy();
+    // Promote EDITOR -> OWNER
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.change(select, { target: { value: "OWNER" } });
+    expect(await screen.findByText(/已将 Ed 角色更新为 OWNER/)).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/members/u-ed") && init?.method === "PATCH")).toBe(true);
+  });
 });

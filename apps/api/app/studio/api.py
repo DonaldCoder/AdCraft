@@ -202,6 +202,11 @@ def create_workspace(body: WorkspaceBody, authorization: str | None = Header(def
     return identity.create_workspace(s, user_id_from_token(s, authorization), workspace_name=body.workspace_name, slug=body.slug)
 
 
+class UpdateMemberBody(BaseModel):
+    role: str | None = None
+    status: str | None = None
+
+
 @router.post("/members", status_code=201)
 def add_member(body: MemberBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
     return identity.add_member(c.s, c.p, email=body.email, display_name=body.display_name, role=body.role, kind=body.kind)
@@ -212,9 +217,34 @@ def members(c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
     return identity.list_members(c.s, c.p)
 
 
+@router.patch("/members/{user_id}")
+def update_member(user_id: str, body: UpdateMemberBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return identity.update_member(c.s, c.p, user_id, role=body.role, status=body.status)
+
+
+@router.delete("/members/{user_id}")
+def remove_member(user_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return identity.remove_member(c.s, c.p, user_id)
+
+
+@router.post("/members/{user_id}/rotate-token")
+def rotate_member_token(user_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return identity.rotate_member_token(c.s, c.p, user_id)
+
+
+@router.delete("/tokens/current")
+def revoke_current_token(authorization: str | None = Header(default=None), c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return identity.revoke_session(c.s, c.p, authorization)
+
+
+@router.get("/roles")
+def roles(c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return identity.list_roles(c.p)
+
+
 @router.get("/me")
 def me(c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return {"user_id": c.p.user_id, "workspace_id": c.p.workspace_id, "role": c.p.role}
+    return identity.me(c.s, c.p)
 
 
 # ------------------------------------------------------------------ campaigns
