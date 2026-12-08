@@ -3,6 +3,7 @@ FROM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY agent/package.json agent/package-lock.json ./
 COPY agent/patches ./patches
+COPY agent/vendor ./vendor
 RUN npm ci --ignore-scripts
 RUN ./node_modules/.bin/patch-package
 COPY agent/src ./src
