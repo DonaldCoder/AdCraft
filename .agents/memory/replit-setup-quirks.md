@@ -16,3 +16,6 @@ description: Non-obvious environment issues hit when getting AdCraft running on 
 - Published-site owner gate: the web server never decides which API routes are owner-only. It reports a loopback client to the API only for the signed-in owner, and the API's own loopback policy does the rest.
   **Why:** a route list in the proxy missed real API Space routes and could be bypassed with percent-encoded paths.
   **How to apply:** to make a new API route owner-only, guard it with the API's local-access policy; don't add path rules to the proxy.
+- In development, uvicorn must run with `--no-proxy-headers`.
+  **Why:** uvicorn trusts `127.0.0.1` by default, so Replit's preview proxy `X-Forwarded-For` (internal `10.x` IP) forwarded through Vite overwrites `request.client.host` and trips the loopback check on API Space routes with `403`.
+  **How to apply:** keep `--no-proxy-headers` in the dev start script (origin allowlist still guards requests); keep `--proxy-headers --forwarded-allow-ips 127.0.0.1` in production where `server.mjs` explicitly sets `X-Forwarded-For`.

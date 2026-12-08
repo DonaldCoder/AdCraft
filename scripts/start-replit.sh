@@ -64,6 +64,9 @@ log "Starting API on 127.0.0.1:$API_PORT..."
   cd "$API_DIR"
   # AdCraft stores its data in SQLite under MEDIA_DATA_DIR. Its Alembic env prefers
   # DATABASE_URL when set, so drop the Replit-provided Postgres URL to keep them in sync.
+  # Disable uvicorn proxy-headers in dev: Replit's preview proxy forwards an internal
+  # 10.x X-Forwarded-For IP through Vite, which would overwrite client.host and fail the
+  # loopback check on API Space routes. Origin is still checked against LOCAL_SETTINGS_ALLOWED_ORIGINS.
   exec env -u DATABASE_URL \
     MEDIA_DATA_DIR="$DATA_DIR" \
     FFMPEG_PATH="$(command -v ffmpeg)" \
@@ -71,7 +74,7 @@ log "Starting API on 127.0.0.1:$API_PORT..."
     LOCAL_SETTINGS_ALLOWED_ORIGINS="$ALLOWED_ORIGINS" \
     AGENT_RUNTIME_BASE_URL="http://127.0.0.1:$AGENT_PORT" \
     AGENT_RUNTIME_INTERNAL_TOKEN="$TOKEN" \
-    uv run --frozen --no-sync uvicorn main:app --host 127.0.0.1 --port "$API_PORT"
+    uv run --frozen --no-sync uvicorn main:app --host 127.0.0.1 --port "$API_PORT" --no-proxy-headers
 ) 2>&1 | sed -u 's/^/[api] /' &
 pids+=($!)
 wait_for "API" "http://127.0.0.1:$API_PORT/api/v2/health"
