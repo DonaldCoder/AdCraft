@@ -6,6 +6,11 @@ channel = "stable-25_05"
 [agent]
 expertMode = true
 
+[deployment]
+deploymentTarget = "vm"
+build = ["bash", "scripts/build-replit.sh"]
+run = ["bash", "scripts/start-replit-production.sh"]
+
 [workflows]
 runButton = "Project"
 

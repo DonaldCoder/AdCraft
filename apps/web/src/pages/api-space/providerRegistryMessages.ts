@@ -8,7 +8,7 @@ export function providerRegistryErrorMessage(
 ): string {
   const code = providerRegistryErrorCode(error);
   if (code === "local_settings_access_denied") {
-    return "This browser is not allowed to manage local credentials.";
+    return "This browser is not allowed to manage credentials. On the published site, sign in as the owner at /owner first.";
   }
   if (code === "credential_update_invalid") {
     return "Enter a valid non-empty key without line breaks.";
