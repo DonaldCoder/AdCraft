@@ -104,9 +104,36 @@ class PiAgentRuntimeClient:
                 retryable=True,
             ) from error
         expected = V2AgentRuntimeManifestService().expected()
-        actual = {field: getattr(health, field) for field in type(expected).model_fields}
-        if actual != expected.model_dump(mode="python"):
-            raise _protocol_error()
+        expected_values = expected.model_dump(mode="python")
+        actual = {field: getattr(health, field) for field in expected_values}
+        mismatched_fields = {
+            field: {"expected": expected_values[field], "actual": actual[field]}
+            for field in expected_values
+            if actual[field] != expected_values[field]
+        }
+        if mismatched_fields:
+            diff_summary = ", ".join(
+                f"{field} (expected {values['expected']}, actual {values['actual']})"
+                for field, values in mismatched_fields.items()
+            )
+            logger.error(
+                "Agent runtime health manifest mismatch: %s. %s",
+                diff_summary,
+                CONTRACT_MISMATCH_HINT,
+            )
+            raise PiAgentRuntimeError(
+                "agent_protocol_mismatch",
+                f"Agent runtime manifest does not match the backend "
+                f"({', '.join(mismatched_fields)}). " + CONTRACT_MISMATCH_HINT,
+                retryable=False,
+                details={
+                    "failure_boundary": "runtime_readiness",
+                    "hint": CONTRACT_MISMATCH_HINT,
+                    "mismatched_fields": mismatched_fields,
+                    "retryable": False,
+                    "terminal_code": "agent_protocol_mismatch",
+                },
+            )
         return health
 
     def run(
