@@ -41,7 +41,6 @@ if [[ ! -f "$ENV_FILE" ]]; then
 fi
 chmod 600 "$ENV_FILE"
 
-export UV_PYTHON=python3.12
 TOKEN="$(od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]')"
 
 # Origins allowed to send credential-settings requests. In a deployment REPLIT_DOMAINS

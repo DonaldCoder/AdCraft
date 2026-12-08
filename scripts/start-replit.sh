@@ -20,8 +20,6 @@ for dir in "$API_DIR" "$WEB_DIR"; do
 done
 mkdir -p "$DATA_DIR"
 
-# Python 3.12 is the toolchain installed here; the repo's .python-version pins 3.10.
-export UV_PYTHON=python3.12
 (cd "$API_DIR" && uv sync --frozen --quiet)
 
 # Internal token shared only between the API and the Agent Runtime; regenerated each start.

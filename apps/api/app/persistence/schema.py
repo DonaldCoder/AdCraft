@@ -18,12 +18,11 @@ _ALEMBIC_SCRIPT_LOCATION = _REPOSITORY_ROOT / "alembic"
 
 
 def _alembic_config(database: V2Database) -> Config:
+    url = database.engine.url.render_as_string(hide_password=False)
     config = Config(str(_ALEMBIC_INI_PATH))
     config.set_main_option("script_location", str(_ALEMBIC_SCRIPT_LOCATION))
-    config.set_main_option(
-        "sqlalchemy.url",
-        database.engine.url.render_as_string(hide_password=False),
-    )
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["sqlalchemy.url"] = url
     return config
 
 

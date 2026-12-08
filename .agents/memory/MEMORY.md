@@ -1,1 +1,1 @@
-- [Replit setup quirks](replit-setup-quirks.md) — firewall blocks, why pi-coding-agent was dropped, DATABASE_URL vs SQLite, py3.10 pin, App Storage persistence
+- [Replit setup quirks](replit-setup-quirks.md) — firewall blocks, why pi-coding-agent was dropped, DATABASE_URL vs SQLite, .pythonlibs, App Storage persistence

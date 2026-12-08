@@ -7,9 +7,8 @@ description: Non-obvious environment issues hit when getting AdCraft running on 
   **Why:** a vendored repack cost ~4.9 MB in git; upgrading to 1.x would force pi-ai/pi-agent-core to 1.x and break the local pi-ai patch.
   **How to apply:** keep pi-ai/pi-agent-core at 0.81.1 with the patch. If pi-* is ever upgraded, 1.x has no shrinkwrap (overrides work) and the pi-ai patch must be re-checked.
 - Agent `npm install` with vitest 4 crashes npm (`Cannot read properties of null (reading 'edgesOut')`), so the agent stays on vitest 3 with a tinypool 2 override.
-- Replit injects `DATABASE_URL` (Postgres). AdCraft's `alembic/env.py` prefers it, but the app itself uses SQLite, so it must be unset for the API process.
-  **Why:** otherwise schema bootstrap fails with `v2_persistence_schema_failed` because psycopg2 is missing and the target DB is wrong.
-- uv uses `UV_PROJECT_ENVIRONMENT=.pythonlibs` (no `.venv`), and `apps/api/.python-version` says 3.10, which is not available. Set `UV_PYTHON=python3.12`.
+- Replit injects `DATABASE_URL` (Postgres). AdCraft's CLI `alembic` reads `DATABASE_URL` when no programmatic URL is passed, while the app itself uses SQLite (`upgrade_v2_schema` now passes the SQLite URL via `config.attributes`).
+- uv uses `UV_PROJECT_ENVIRONMENT=.pythonlibs` (no `.venv`).
 - Published Replit apps lose their filesystem on redeploy. AdCraft keeps SQLite, media, and the API's `.env` (where API Space writes provider keys) alive by mirroring them to App Storage, not by moving to Postgres.
   **Why:** the app is SQLite-only and API Space persists keys to `apps/api/.env`, which a migration would not cover.
   **How to apply:** any new on-disk state in production must live under the mirrored data dir or be added to the sync tool.

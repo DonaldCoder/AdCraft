@@ -14,9 +14,9 @@ The `Start application` workflow runs `bash scripts/start-replit.sh`. That scrip
 3. Starts the Agent Runtime and then the API, waiting for each health check.
 4. Runs Vite on 0.0.0.0:5000.
 
-Toolchains: Node 22 (required by the agent runtime), Python 3.12, uv. Python packages install into Replit's `.pythonlibs`. Use `UV_PYTHON=python3.12` with uv, because `apps/api/.python-version` pins 3.10.
+Toolchains: Node 22 (required by the agent runtime), Python 3.12, uv. Python packages install into Replit's `.pythonlibs`.
 
-Install dependencies: `cd apps/web && npm ci`, `cd apps/api/agent && npm ci`, and `cd apps/api && UV_PYTHON=python3.12 uv sync --frozen`.
+Install dependencies: `cd apps/web && npm ci`, `cd apps/api/agent && npm ci`, and `cd apps/api && uv sync --frozen`.
 
 ## Publishing (Reserved VM)
 

@@ -7,7 +7,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 log() { printf '[AdCraft build] %s\n' "$*"; }
 
 log "Installing API dependencies..."
-(cd "$ROOT/apps/api" && UV_PYTHON=python3.12 uv sync --frozen --no-dev --quiet)
+(cd "$ROOT/apps/api" && uv sync --frozen --no-dev --quiet)
 
 log "Installing Agent Runtime dependencies..."
 (cd "$ROOT/apps/api/agent" && npm ci --no-audit --no-fund)
