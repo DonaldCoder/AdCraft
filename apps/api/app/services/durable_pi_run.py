@@ -113,6 +113,10 @@ _SAFE_FAILURE_MESSAGES = {
     "provider_credentials_invalid": "Agent provider credentials are invalid.",
     "provider_credentials_missing": "Agent provider credentials are unavailable.",
 }
+_RUNTIME_CONTRACT_FAILURE_MESSAGE = (
+    "The app's agent needs to be updated before this action can run. "
+    "Please contact the app owner."
+)
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -745,13 +749,18 @@ class DurablePiRunService:
         safe_error_code: str | None = None,
     ) -> None:
         payload = result.terminal_payload
+        code = safe_error_code or _safe_error_code(payload)
+        audit = _safe_audit_metadata(payload)
+        retryable = (
+            False
+            if audit.get("failure_boundary") == "runtime_contract"
+            else bool(payload.get("retryable"))
+        )
         raise PiAgentRuntimeError(
-            safe_error_code or _safe_error_code(payload),
-            _safe_error_message_for_code(
-                safe_error_code or _safe_error_code(payload), _safe_audit_metadata(payload)
-            ),
-            retryable=bool(payload.get("retryable")),
-            details=_safe_audit_metadata(payload),
+            code,
+            _safe_error_message_for_code(code, audit),
+            retryable=retryable,
+            details=audit,
         )
 
     @staticmethod
@@ -828,6 +837,8 @@ def _safe_error_code(payload: Mapping[str, Any]) -> str:
 
 
 def _safe_error_message_for_code(code: str, audit: Mapping[str, Any] | None = None) -> str:
+    if audit and audit.get("failure_boundary") == "runtime_contract":
+        return _RUNTIME_CONTRACT_FAILURE_MESSAGE
     if code == "agent_structured_output_invalid" and audit:
         attempts = audit.get("structured_validation_attempts")
         latest = attempts[-1] if isinstance(attempts, list) and attempts else None
@@ -857,6 +868,7 @@ def _normalized_runtime_error(
         retryable=retryable,
         candidate=error.details,
     )
+    retryable = bool(audit["retryable"])
     return PiAgentRuntimeError(
         code,
         _safe_error_message_for_code(code, audit),
@@ -878,6 +890,7 @@ def _safe_terminal_failure_payload(
         retryable=retryable,
         candidate=payload.get("audit"),
     )
+    retryable = bool(audit["retryable"])
     return {
         "code": code,
         "message": _safe_error_message_for_code(code, audit),
@@ -903,7 +916,7 @@ def _canonical_failure_audit(
     audit["operation"] = operation
     if audit.get("model_submission_count") == 0:
         audit["response_activity_observed"] = False
-    audit["retryable"] = retryable
+    audit["retryable"] = False if audit["failure_boundary"] == "runtime_contract" else retryable
     audit["terminal_code"] = code
     return audit
 
