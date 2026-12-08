@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.studio import approvals
+from app.studio import approvals, assets, pipelines
 from app.studio import domain as d
 from app.studio.core import Principal, audit, get_scoped, outbox
 from app.studio.errors import StudioError
@@ -52,7 +52,7 @@ def collect_locked_assets(s: Session, workspace_id: str) -> list[dict[str, Any]]
 
     out = []
     for asset in s.scalars(select(StudioAsset).where(StudioAsset.workspace_id == workspace_id).order_by(StudioAsset.asset_code)):
-        version = s.scalars(select(StudioAssetVersion).where(StudioAssetVersion.asset_id == asset.id, StudioAssetVersion.status == "LOCKED",
+        version = s.scalars(select(StudioAssetVersion).where(StudioAssetVersion.asset_id == asset.id, StudioAssetVersion.status.in_(("LOCKED", "REFERENCED_BY_SHOT")),
                                                              StudioAssetVersion.rights_status == "CLEARED")
                             .order_by(StudioAssetVersion.version_no.desc())).first()
         if version is None:
@@ -175,7 +175,7 @@ def _resolve_one(s: Session, p: Principal, ref: dict[str, Any]) -> tuple[dict[st
     version = s.get(StudioAssetVersion, ref["asset_version_id"])
     if version is None or version.workspace_id != p.workspace_id:
         return None, "ASSET_VERSION_NOT_FOUND"
-    if version.status != "LOCKED":
+    if version.status not in ("LOCKED", "REFERENCED_BY_SHOT"):
         return None, "REFERENCE_NOT_LOCKED"
     if version.rights_status != "CLEARED":
         return None, "RIGHTS_NOT_CLEARED"
@@ -183,6 +183,8 @@ def _resolve_one(s: Session, p: Principal, ref: dict[str, Any]) -> tuple[dict[st
     if panel is None:
         return None, "PANEL_NOT_IN_VERSION"
     asset = s.get(StudioAsset, version.asset_id)
+    if asset is not None and asset.asset_type == "BACKGROUND":
+        pipelines.validate_shot_spatial_inheritance(ref, version)
     newest = s.scalar(select(func.max(StudioAssetVersion.version_no)).where(StudioAssetVersion.asset_id == version.asset_id))
     return {"role": ref["role"], "asset_id": asset.id, "asset_code": asset.asset_code, "asset_type": asset.asset_type, "asset_version_id": version.id,
             "version_no": version.version_no, "version_hash": version.content_hash, "panel_id": panel.id, "panel_code": panel.panel_code,
@@ -212,6 +214,8 @@ def resolve_references(s: Session, p: Principal, package_id: str) -> dict[str, A
     row = StudioReferenceBundle(id=d.new_id(), workspace_id=p.workspace_id, shot_package_id=pkg.id, refs_json=d.canonical_json(resolved),
                                 bundle_hash=d.hash_json({"package": pkg.content_hash, "refs": resolved}), created_by=p.user_id, created_at=now, updated_at=now)
     s.add(row)
+    for item in resolved:
+        assets.record_usage(s, p, item["asset_version_id"], "SHOT_PACKAGE", pkg.id, item["role"], item["panel_id"])
     s.flush()
     audit(s, p, "shots.resolve", "shot_package", pkg.id, {"bundle": row.bundle_hash})
     return {"status": "RESOLVED", "bundle_id": row.id, "bundle_hash": row.bundle_hash, "refs": resolved, "errors": []}
@@ -264,7 +268,7 @@ def run_checks(s: Session, p: Principal, pkg: StudioShotPackage, shot: StudioSho
         if version is None or panel is None or version.content_hash != r["version_hash"] or panel.content_hash != r["panel_hash"]:
             mismatch.append(r["asset_version_id"])
             continue
-        if version.status != "LOCKED":
+        if version.status not in ("LOCKED", "REFERENCED_BY_SHOT"):
             not_locked.append(version.id)
         rights = s.scalar(select(StudioRights).where(StudioRights.asset_version_id == version.id))
         if version.rights_status != "CLEARED" or rights is None or rights.status != "CLEARED":

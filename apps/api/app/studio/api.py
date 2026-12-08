@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.v2.persistence import require_v2_persistence
 from app.core.config import Settings, get_settings
 from app.studio.db import create_studio_database
-from app.studio import approvals, assets, campaigns, identity
+from app.studio import approvals, assets, campaigns, identity, pipelines, prompt_runtime
 from app.studio.agents import gateway as llm_gateway
 from app.studio.agents import orchestrator, registry, runtime as agent_runtime
 from app.studio.generation import adapters as gen_adapters
@@ -117,6 +117,56 @@ class WorkOrderBody(BaseModel):
     operation: str = "CREATE"
     asset_id: str | None = None
     requirements: dict[str, Any] = {}
+    required_panels: list[str] | None = None
+    input_refs: list[dict[str, str]] | None = None
+    reuse_policy: str = "RULES"
+    prompt_review_policy: str = "REVIEW_REQUIRED"
+    generation_profile_id: str | None = None
+    acceptance_policy_id: str | None = None
+    budget_reservation: dict[str, Any] | None = None
+    depends_on: list[str] | None = None
+    specialist_agent: str | None = None
+
+
+class CompileWorkOrderPromptBody(BaseModel):
+    template_id: str
+    template_version: int = 1
+    template: str
+    bible_version_ids: list[str] = []
+    panel_plan: list[dict[str, Any]] | None = None
+    extra_variables: dict[str, Any] = {}
+    required_fields: list[str] = []
+    forbidden_terms: list[str] = []
+    risk_level: str = "LOW"
+    protected_domains_touched: list[str] = []
+    review_policy_override: str | None = None
+
+
+class ArtworkManifestBody(BaseModel):
+    label_source: str = "L0"
+    key_texts: list[str] = []
+    logos: list[dict[str, Any]] = []
+    barcodes: list[str] = []
+    regions: list[dict[str, Any]] = []
+    source_fact_grade: str = "L0_OFFICIAL"
+
+
+class ParseProductUploadBody(BaseModel):
+    source_type: str = "L0_ARTWORK"
+    declared_facts: list[dict[str, Any]] = []
+
+
+class ValidateAssetBody(BaseModel):
+    require_poc_coverage: bool = False
+    require_material_atlas: bool = False
+
+
+class ValidateProductActionBody(BaseModel):
+    product_bible: dict[str, Any]
+    action_id: str
+    state_from: str
+    state_to: str
+    physical_params: dict[str, Any] = {}
 
 
 class FulfillBody(BaseModel):
@@ -352,12 +402,13 @@ def impacts(asset_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
 
 @router.post("/assets/{asset_id}/extra-angles", status_code=201)
 def extra_angle(asset_id: str, body: ExtraAngleBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    """Open an EXTRA_ANGLE work order whose parent is the exact current version of the source asset."""
+    """Open an EXTRA_ANGLE work order (operation=ADD_PANELS) whose parent is the exact current version of the source asset."""
 
     source = assets.get_asset(c.s, c.p, asset_id)
     if not source["current_version_id"]:
         raise StudioError("ASSET_HAS_NO_VERSION", "Source asset has no version.", 409)
-    return assets.create_work_order(c.s, c.p, campaign_id=body.campaign_id, asset_type="EXTRA_ANGLE", operation="EXTRA_ANGLE",
+    return assets.create_work_order(c.s, c.p, campaign_id=body.campaign_id, asset_type="EXTRA_ANGLE", operation="ADD_PANELS",
+                                    input_refs=[{"asset_id": asset_id, "version_id": source["current_version_id"]}],
                                     requirements={"name": body.angle_name, "parent_refs": [{"asset_id": asset_id, "version_id": source["current_version_id"]}],
                                                   "parent_asset_id": asset_id, "compat": body.compat or {}}, idempotency_key=c.idem)
 
@@ -365,6 +416,43 @@ def extra_angle(asset_id: str, body: ExtraAngleBody, c: Ctx = Depends(ctx)) -> d
 @router.put("/assets/versions/{version_id}/rights")
 def put_rights(version_id: str, body: RightsBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
     return assets.set_rights(c.s, c.p, version_id, **body.model_dump())
+
+
+@router.post("/assets/versions/{version_id}/validate")
+def validate_version(version_id: str, body: ValidateAssetBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return pipelines.validate_asset_version(
+        c.s, c.p, c.storage, version_id,
+        require_poc_coverage=body.require_poc_coverage,
+        require_material_atlas=body.require_material_atlas,
+    )
+
+
+@router.put("/assets/versions/{version_id}/artwork-manifest")
+def put_artwork_manifest(version_id: str, body: ArtworkManifestBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return pipelines.save_artwork_manifest(c.s, c.p, version_id, **body.model_dump())
+
+
+@router.post("/uploads/{upload_id}/parse-product")
+def parse_product_upload(upload_id: str, body: ParseProductUploadBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    from app.studio.core import get_scoped
+    from app.studio.models import StudioUpload
+
+    c.p.require("read")
+    up = get_scoped(c.s, StudioUpload, c.p, upload_id, "UPLOAD_NOT_FOUND")
+    data = c.storage.get(up.storage_key)
+    return pipelines.parse_product_upload(data, source_type=body.source_type, declared_facts=body.declared_facts)
+
+
+@router.post("/product-actions/validate")
+def validate_product_action(body: ValidateProductActionBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    c.p.require("read")
+    return pipelines.validate_product_action(
+        body.product_bible,
+        action_id=body.action_id,
+        state_from=body.state_from,
+        state_to=body.state_to,
+        physical_params=body.physical_params,
+    )
 
 
 @router.post("/assets/versions/{version_id}/release-lock")
@@ -375,8 +463,19 @@ def release_lock(version_id: str, reason: str = Query(min_length=1), c: Ctx = De
 # ------------------------------------------------------------------ work orders
 @router.post("/assets/work-orders", status_code=201)
 def create_work_order(body: WorkOrderBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return assets.create_work_order(c.s, c.p, campaign_id=body.campaign_id, asset_type=body.asset_type, operation=body.operation,
-                                    asset_id=body.asset_id, requirements=body.requirements, idempotency_key=c.idem)
+    return assets.create_work_order(
+        c.s, c.p, campaign_id=body.campaign_id, asset_type=body.asset_type, operation=body.operation,
+        asset_id=body.asset_id, requirements=body.requirements, required_panels=body.required_panels,
+        input_refs=body.input_refs, reuse_policy=body.reuse_policy, prompt_review_policy=body.prompt_review_policy,
+        generation_profile_id=body.generation_profile_id, acceptance_policy_id=body.acceptance_policy_id,
+        budget_reservation=body.budget_reservation, depends_on=body.depends_on,
+        specialist_agent=body.specialist_agent, idempotency_key=c.idem,
+    )
+
+
+@router.post("/assets/work-orders/{work_order_id}/compile-prompt", status_code=201)
+def compile_work_order_prompt(work_order_id: str, body: CompileWorkOrderPromptBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return prompt_runtime.compile_work_order_prompt(c.s, c.p, c.storage, work_order_id, **body.model_dump())
 
 
 @router.get("/assets/work-orders/{work_order_id}")

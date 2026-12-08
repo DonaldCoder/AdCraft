@@ -85,7 +85,7 @@ def test_versions_are_immutable_and_changes_create_new_versions(studio):
     v2 = done["detail"]["asset_version_id"]
     assert v2 != v1
     asset = studio.call("GET", f"/assets/{asset_id}", expect=200).json()
-    assert asset["current_version_id"] == v2 and [v["status"] for v in asset["versions"]] == ["SUPERSEDED", "VALIDATED"]
+    assert asset["current_version_id"] == v2 and [v["status"] for v in asset["versions"]] == ["SUPERSEDED", "READY_FOR_APPROVAL"]
     db = sqlite3.connect(_db_path(studio))
     with pytest.raises(sqlite3.DatabaseError, match="STUDIO_IMMUTABLE"):
         db.execute("UPDATE studio_asset_versions SET content_hash='x' WHERE id=?", (v1,))
@@ -192,7 +192,7 @@ def test_exact_version_references_and_downstream_impact(studio):
     old = studio.call("GET", f"/assets/{pm_asset}/versions/{pm_v1}", expect=200).json()
     assert old["status"] == "LOCKED" and old["content_hash"] == h1
     assert studio.call("GET", f"/prompts/{prompt['id']}", expect=200).json()["references"][0]["asset_version_id"] == pm_v1
-    assert wo["status"] == "PLANNED"
+    assert wo["status"] == "REQUESTED"
 
 
 def test_prompt_review_and_revision_never_mutate(studio):
@@ -220,37 +220,37 @@ def test_reuse_engine_rules_and_partial_patch(studio):
     ups = {code: studio.upload(make_png(seed=60 + i), {"attach_only": True, "panel_code": code})["id"] for i, code in enumerate(("CLOSE-FRONT", "CLOSE-LEFT", "CLOSE-RIGHT"))}
     done = studio.call("POST", f"/assets/work-orders/{wo0['id']}/fulfill", "EDITOR", 200, json={"upload_ids": ups, "compat": {"persona_identity_version": "pm-v1"}}).json()
     ver = done["output_version"]
-    assert done["status"] == "REUSE_CHECKED" or done["status"] == "COMPLETED"
+    assert done["status"] in ("REUSE_CHECK", "READY_FOR_APPROVAL")
     sheet_id = ver["asset_id"]
     _clear_rights(studio, ver["id"])
     req = studio.call("POST", "/approvals", "EDITOR", 201, json={"gate_code": "ASSET_LOCK", "artifact_type": "ASSET_VERSION", "artifact_version_id": ver["id"], "lock_on_approval": True}).json()
     studio.call("POST", f"/approvals/{req['id']}/decisions", "REVIEWER", 201, json={"decision": "APPROVED", "artifact_version_id": ver["id"], "content_hash": ver["content_hash"]})
-    # new work order for 6 panels, same identity -> PARTIAL_REUSE, only 3 to generate
-    wo = studio.call("POST", "/assets/work-orders", "EDITOR", 201, json={"campaign_id": cid, "asset_type": "CHARACTER_SHEET", "asset_id": sheet_id, "requirements": {"intended_use": "PAID_SOCIAL", "territory": "CN", "compat": {"persona_identity_version": "pm-v1"}}}).json()
+    # new work order for 6 panels, same identity -> REUSE_PARTIAL, only 3 to generate
+    wo = studio.call("POST", "/assets/work-orders", "EDITOR", 201, json={"campaign_id": cid, "asset_type": "CHARACTER_SHEET", "asset_id": sheet_id, "required_panels": ["CLOSE-FRONT", "CLOSE-LEFT", "CLOSE-RIGHT", "FULL-FRONT", "FULL-SIDE", "FULL-BACK"], "requirements": {"intended_use": "PAID_SOCIAL", "territory": "CN", "compat": {"persona_identity_version": "pm-v1"}}}).json()
     chk = studio.call("POST", f"/assets/work-orders/{wo['id']}/reuse-check", "EDITOR", 200).json()
-    assert chk["reuse_result"] == "PARTIAL_REUSE"
+    assert chk["reuse_result"] == "REUSE_PARTIAL"
     assert sorted(p["panel_code"] for p in chk["panels"] if p["status"] == "REUSED") == ["CLOSE-FRONT", "CLOSE-LEFT", "CLOSE-RIGHT"]
     missing = [p["panel_code"] for p in chk["panels"] if p["status"] == "MISSING"]
     assert missing == ["FULL-BACK", "FULL-FRONT", "FULL-SIDE"]
     # fill only the missing panels -> new version carries over originals by hash
     ups2 = {code: studio.upload(make_png(seed=70 + i), {"attach_only": True, "panel_code": code})["id"] for i, code in enumerate(missing)}
     out = studio.call("POST", f"/assets/work-orders/{wo['id']}/fulfill", "EDITOR", 200, json={"upload_ids": ups2}).json()
-    assert out["status"] == "COMPLETED" and out["still_missing"] == []
+    assert out["status"] == "READY_FOR_APPROVAL" and out["still_missing"] == []
     v2 = studio.call("GET", f"/assets/{sheet_id}/versions/{out['output_version']['id']}", expect=200).json()
     assert {x["panel_code"] for x in v2["panels"]} == {"CLOSE-FRONT", "CLOSE-LEFT", "CLOSE-RIGHT", "FULL-BACK", "FULL-FRONT", "FULL-SIDE"}
     old = {x["panel_code"]: x["content_hash"] for x in studio.call("GET", f"/assets/{sheet_id}/versions/{ver['id']}", expect=200).json()["panels"]}
     assert all(x["content_hash"] == old[x["panel_code"]] for x in v2["panels"] if x["panel_code"] in old)
     assert v2["view_sets"][0]["kind"] == "CHARACTER_SHEET"
-    # incompatible identity -> INCOMPATIBLE; the first locked version is untouched
+    # incompatible identity -> REJECT_INCOMPATIBLE; the first locked version is untouched
     wo3 = studio.call("POST", "/assets/work-orders", "EDITOR", 201, json={"campaign_id": cid, "asset_type": "CHARACTER_SHEET", "asset_id": sheet_id, "requirements": {"compat": {"persona_identity_version": "pm-v2"}}}).json()
-    assert studio.call("POST", f"/assets/work-orders/{wo3['id']}/reuse-check", "EDITOR", 200).json()["reuse_result"] == "INCOMPATIBLE"
+    assert studio.call("POST", f"/assets/work-orders/{wo3['id']}/reuse-check", "EDITOR", 200).json()["reuse_result"] == "REJECT_INCOMPATIBLE"
     # rights that do not cover the use block reuse
     wo4 = studio.call("POST", "/assets/work-orders", "EDITOR", 201, json={"campaign_id": cid, "asset_type": "CHARACTER_SHEET", "asset_id": sheet_id, "requirements": {"intended_use": "BROADCAST_TV"}}).json()
     detail = studio.call("POST", f"/assets/work-orders/{wo4['id']}/reuse-check", "EDITOR", 200).json()
-    assert detail["reuse_result"] == "INCOMPATIBLE" and "USE_NOT_COVERED" in detail["reuse_detail"]["candidates"][0]["reasons"]
+    assert detail["reuse_result"] == "REJECT_INCOMPATIBLE" and "USE_NOT_COVERED" in detail["reuse_detail"]["candidates"][0]["reasons"]
     # no candidates at all
     wo5 = studio.call("POST", "/assets/work-orders", "EDITOR", 201, json={"campaign_id": cid, "asset_type": "ANCHOR_MAP"}).json()
-    assert studio.call("POST", f"/assets/work-orders/{wo5['id']}/reuse-check", "EDITOR", 200).json()["reuse_result"] == "GENERATE_MISSING"
+    assert studio.call("POST", f"/assets/work-orders/{wo5['id']}/reuse-check", "EDITOR", 200).json()["reuse_result"] == "REJECT_INCOMPATIBLE"
     assert cur["id"]
 
 
@@ -269,14 +269,14 @@ def test_product_visual_material_states_must_be_independent(studio):
     full = studio.call("GET", f"/assets/{good['output_version']['asset_id']}/versions/{good['output_version']['id']}", expect=200).json()
     assert {m["state_kind"] for m in full["material_states"]} == {"EXTRUDED", "SPREAD", "THIN_LAYER"}
     assert len({m["panel_id"] for m in full["material_states"]}) == 3
-    assert set(full["manifest"]["coverage"]["missing"]) == {"BACK", "LABEL-L0", "LEFT", "RIGHT", "TOP"}
+    assert set(full["manifest"]["coverage"]["missing"]) == {"BACK", "BOTTOM", "CAP", "DISPENSER", "LABEL-L0", "LEFT", "RIGHT", "TOP"}
 
 
 def test_extra_angle_work_order_is_parented_to_exact_version(studio):
     cid = studio.campaign()
     pm, v1 = studio.asset_version("PERSONA_MASTER", "FRONT", 100, campaign_id=cid)
     wo = studio.call("POST", f"/assets/{pm}/extra-angles", "EDITOR", 201, json={"campaign_id": cid, "angle_name": "three-quarter"}).json()
-    assert wo["operation"] == "EXTRA_ANGLE" and wo["requirements"]["parent_refs"][0]["version_id"] == v1
+    assert wo["operation"] == "ADD_PANELS" and wo["requirements"]["parent_refs"][0]["version_id"] == v1
     up = studio.upload(make_png(seed=101), {"attach_only": True, "panel_code": "ANGLE"})
     studio.call("POST", f"/assets/work-orders/{wo['id']}/reuse-check", "EDITOR", 200)
     out = studio.call("POST", f"/assets/work-orders/{wo['id']}/fulfill", "EDITOR", 200, json={"upload_ids": {"ANGLE": up["id"]}}).json()

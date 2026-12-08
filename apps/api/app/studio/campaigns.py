@@ -117,7 +117,7 @@ def dashboard(s: Session, p: Principal) -> dict[str, Any]:
         StudioApprovalRequest.workspace_id == ws, StudioApprovalRequest.status == "PENDING").group_by(StudioApprovalRequest.gate_code)).all())
     return {
         "campaigns": count(StudioCampaign), "assets_by_type": by_type, "versions_by_status": by_status,
-        "pending_approvals_by_gate": pending, "open_work_orders": count(StudioWorkOrder, StudioWorkOrder.status.notin_(("COMPLETED", "CANCELLED"))),
+        "pending_approvals_by_gate": pending, "open_work_orders": count(StudioWorkOrder, StudioWorkOrder.status.notin_(("APPROVED", "LOCKED", "REFERENCED_BY_SHOT", "SUPERSEDED", "CANCELLED"))),
         "unpublished_outbox": s.scalar(select(func.count()).select_from(StudioOutbox).where(StudioOutbox.workspace_id == ws, StudioOutbox.published_at.is_(None))) or 0,
     }
 

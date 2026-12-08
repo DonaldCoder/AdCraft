@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Float, ForeignKey, Index, Integer, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.persistence.models import Base
@@ -82,11 +82,16 @@ class StudioAsset(_Stamped, Base):
     parent_asset_id: Mapped[str | None] = mapped_column(ForeignKey("studio_assets.id"))
     current_version_id: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, nullable=False, default="ACTIVE")
+    semantic_role: Mapped[str | None] = mapped_column(Text)
+    brand: Mapped[str | None] = mapped_column(Text)
+    sku: Mapped[str | None] = mapped_column(Text)
+    scene_occupancy: Mapped[str] = mapped_column(Text, nullable=False, default="UNSPECIFIED")
     attributes_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
     __table_args__ = (
         UniqueConstraint("workspace_id", "asset_code", name="uq_studio_asset_code"),
         CheckConstraint(_in("asset_type", d.ASSET_TYPES), name="ck_studio_asset_type"),
+        CheckConstraint(_in("scene_occupancy", d.SCENE_OCCUPANCIES), name="ck_studio_asset_scene_occupancy"),
         Index("ix_studio_assets_ws_type", "workspace_id", "asset_type"),
     )
 
@@ -103,7 +108,10 @@ class StudioAssetVersion(_Stamped, Base):
     parent_refs_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     status: Mapped[str] = mapped_column(Text, nullable=False)
     validation_status: Mapped[str] = mapped_column(Text, nullable=False, default="PENDING")
+    validation_report_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     rights_status: Mapped[str] = mapped_column(Text, nullable=False, default="UNKNOWN")
+    quality_score: Mapped[float | None] = mapped_column(Float)
+    source_trust: Mapped[float] = mapped_column(Float, nullable=False, default=0.8)
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
     immutable_at: Mapped[str] = mapped_column(Text, nullable=False)
     __table_args__ = (
@@ -197,6 +205,25 @@ class StudioUpload(_Stamped, Base):
     )
 
 
+class StudioArtworkManifest(_Stamped, Base):
+    """5.5 Artwork Manifest: preserves key texts, logos, barcodes, and regions for deterministic L0 compositing."""
+
+    __tablename__ = "studio_artwork_manifests"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    asset_version_id: Mapped[str] = mapped_column(ForeignKey("studio_asset_versions.id"), nullable=False)
+    label_source: Mapped[str] = mapped_column(Text, nullable=False, default="L0")
+    key_texts_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    logos_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    barcodes_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    regions_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    source_fact_grade: Mapped[str] = mapped_column(Text, nullable=False, default="L0_OFFICIAL")
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("asset_version_id", name="uq_studio_artwork_manifest_version"),
+        CheckConstraint(_in("source_fact_grade", d.SOURCE_FACT_GRADES), name="ck_studio_artwork_fact_grade"),
+    )
+
+
 class StudioWorkOrder(_Stamped, Base):
     __tablename__ = "studio_asset_work_orders"
     workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
@@ -206,8 +233,14 @@ class StudioWorkOrder(_Stamped, Base):
     operation: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     requirements_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    input_refs_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     reuse_policy: Mapped[str] = mapped_column(Text, nullable=False, default="RULES")
-    review_policy: Mapped[str] = mapped_column(Text, nullable=False, default="HUMAN")
+    review_policy: Mapped[str] = mapped_column(Text, nullable=False, default="REVIEW_REQUIRED")
+    generation_profile_id: Mapped[str | None] = mapped_column(Text)
+    acceptance_policy_id: Mapped[str | None] = mapped_column(Text)
+    budget_reservation_json: Mapped[str | None] = mapped_column(Text)
+    depends_on_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    specialist_agent: Mapped[str | None] = mapped_column(Text)
     reuse_result: Mapped[str | None] = mapped_column(Text)
     reuse_detail_json: Mapped[str | None] = mapped_column(Text)
     chosen_version_id: Mapped[str | None] = mapped_column(Text)
@@ -216,6 +249,7 @@ class StudioWorkOrder(_Stamped, Base):
     __table_args__ = (
         CheckConstraint(_in("status", d.WORK_ORDER_STATUSES), name="ck_studio_wo_status"),
         CheckConstraint(_in("operation", d.WORK_ORDER_OPERATIONS), name="ck_studio_wo_operation"),
+        CheckConstraint(_in("review_policy", d.PROMPT_REVIEW_POLICIES), name="ck_studio_wo_review_policy"),
         UniqueConstraint("workspace_id", "idempotency_key", name="uq_studio_wo_idem"),
     )
 
@@ -238,10 +272,14 @@ class StudioPromptArtifact(_Stamped, Base):
     template_id: Mapped[str] = mapped_column(Text, nullable=False)
     template_version: Mapped[int] = mapped_column(Integer, nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    body_storage_key: Mapped[str | None] = mapped_column(Text)
     prompt_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    context_hash: Mapped[str | None] = mapped_column(Text)
     variables_json: Mapped[str] = mapped_column(Text, nullable=False)
     reference_versions_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     compiler_version: Mapped[str] = mapped_column(Text, nullable=False)
+    review_policy: Mapped[str] = mapped_column(Text, nullable=False, default="REVIEW_REQUIRED")
+    policy_decision_json: Mapped[str | None] = mapped_column(Text)
     parent_prompt_id: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str] = mapped_column(Text, nullable=False)
     __table_args__ = (UniqueConstraint("workspace_id", "prompt_hash", name="uq_studio_prompt_hash"),)

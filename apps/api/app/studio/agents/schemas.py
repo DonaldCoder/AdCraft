@@ -33,7 +33,7 @@ _TREATMENT = _obj(
 _PLAN_ITEM = _obj(
     ["item_id", "asset_type", "agent_id", "operation", "requirements", "depends_on", "acceptance", "estimated_cost_fen"],
     {"item_id": _s, "asset_type": _s, "agent_id": {"enum": ["A4", "A5", "A6"]},
-     "operation": {"enum": ["CREATE", "EXTRA_ANGLE", "REVISE", "PATCH_PANELS"]},
+     "operation": {"enum": ["CREATE", "UPDATE", "CREATE_OR_COMPLETE", "ADD_PANELS", "REGENERATE_SELECTED_PANELS"]},
      "requirements": {"type": "object"}, "depends_on": _sl, "acceptance": _sl,
      "estimated_cost_fen": {"type": "integer", "minimum": 0}, "asset_id": _s},
 )
