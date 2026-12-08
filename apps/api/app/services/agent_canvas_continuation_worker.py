@@ -10,8 +10,10 @@ import logging
 from app.services.agent_runtime_recovery import (
     RUNTIME_WAIT_EXPIRED_MESSAGE,
     RUNTIME_WAIT_MESSAGE,
+    is_runtime_contract_error,
     recoverable_runtime_outage,
     runtime_recovery_wait,
+    user_facing_runtime_error_message,
 )
 
 from app.persistence.agent_canvas_continuation_repository import (
@@ -271,7 +273,9 @@ class AgentCanvasContinuationWorker:
                 return self._record_failure(
                     delivery,
                     error_code=error_code,
-                    error_message=str(error) or "Continuation dispatch failed.",
+                    error_message=user_facing_runtime_error_message(
+                        error, fallback="Continuation dispatch failed."
+                    ),
                     retryable=retryable,
                     turn_retryable=turn_retryable,
                 )
@@ -369,6 +373,8 @@ class AgentCanvasContinuationWorker:
 
 
 def _structured_failure(error: Exception) -> tuple[str, bool, bool]:
+    if is_runtime_contract_error(error):
+        return "agent_protocol_mismatch", False, False
     if isinstance(error, AgentStructuredContractRegistryError):
         return error.code, False, False
     if isinstance(error, PiAgentRuntimeError):

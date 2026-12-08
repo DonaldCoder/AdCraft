@@ -28,6 +28,9 @@ from app.schemas.agent_runtime import (
     AgentRunRequest,
     AgentRuntimeEvent,
 )
+from app.services.agent_runtime_recovery import (
+    RUNTIME_CONTRACT_FAILURE_MESSAGE as _RUNTIME_CONTRACT_FAILURE_MESSAGE,
+)
 from app.services.pi_agent_runtime_client import (
     PiAgentRuntimeClient,
     PiAgentRuntimeError,
@@ -113,10 +116,6 @@ _SAFE_FAILURE_MESSAGES = {
     "provider_credentials_invalid": "Agent provider credentials are invalid.",
     "provider_credentials_missing": "Agent provider credentials are unavailable.",
 }
-_RUNTIME_CONTRACT_FAILURE_MESSAGE = (
-    "The app's agent needs to be updated before this action can run. "
-    "Please contact the app owner."
-)
 _LOGGER = logging.getLogger(__name__)
 
 

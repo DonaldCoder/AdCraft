@@ -10,8 +10,10 @@ import logging
 from app.services.agent_runtime_recovery import (
     RUNTIME_WAIT_EXPIRED_MESSAGE,
     RUNTIME_WAIT_MESSAGE,
+    is_runtime_contract_error,
     recoverable_runtime_outage,
     runtime_recovery_wait,
+    user_facing_runtime_error_message,
 )
 
 from app.persistence.agent_canvas_prompt_preparation_dispatch_repository import (
@@ -294,6 +296,9 @@ class AgentCanvasPromptPreparationWorker:
             # retry once automatically before asking the user to continue.
             retryable = True
         next_attempt = dispatch.attempt_no
+        error_message = user_facing_runtime_error_message(
+            error, fallback="Prompt preparation failed."
+        )[:1_024]
         if retryable and next_attempt < dispatch.max_attempts:
             delay = min(
                 self._base_backoff * (2 ** max(dispatch.attempt_no - 1, 0)),
@@ -305,7 +310,7 @@ class AgentCanvasPromptPreparationWorker:
                         dispatch.dispatch_id,
                         next_attempt_at=self._clock() + delay,
                         error_code=error_code,
-                        error_message=str(error)[:1_024] or "Prompt preparation failed.",
+                        error_message=error_message,
                         now=self._clock(),
                         node_revision=dispatch.node_revision,
                         operation_id=dispatch.operation_id,
@@ -319,7 +324,7 @@ class AgentCanvasPromptPreparationWorker:
                         lease_generation=dispatch.lease_generation,
                         next_attempt_at=self._clock() + delay,
                         error_code=error_code,
-                        error_message=str(error)[:1_024] or "Prompt preparation failed.",
+                        error_message=error_message,
                         now=self._clock(),
                         node_revision=dispatch.node_revision,
                         operation_id=dispatch.operation_id,
@@ -345,7 +350,7 @@ class AgentCanvasPromptPreparationWorker:
                 worker_id=self._worker_id,
                 lease_generation=dispatch.lease_generation,
                 error_code=error_code,
-                error_message=str(error)[:1_024] or "Prompt preparation failed.",
+                error_message=error_message,
                 now=self._clock(),
                 node_revision=dispatch.node_revision,
                 operation_id=dispatch.operation_id,
@@ -378,6 +383,8 @@ _PRE_SUBMISSION_RUNTIME_FAILURE_BOUNDARIES = frozenset(
 
 
 def _failure(error: Exception) -> tuple[str, bool]:
+    if is_runtime_contract_error(error):
+        return "agent_protocol_mismatch", False
     if isinstance(error, PiAgentRuntimeError):
         # Runtime retryability also authorizes an explicit user retry. It is
         # not authority for this outbox to restart a consumed model budget.

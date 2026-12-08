@@ -11,6 +11,10 @@ from app.core.config import Settings
 from app.persistence.errors import V2PersistenceError
 from app.services.pi_agent_runtime_client import PiAgentRuntimeClient, PiAgentRuntimeError
 
+RUNTIME_CONTRACT_FAILURE_MESSAGE = (
+    "The app's agent needs to be updated before this action can run. "
+    "Please contact the app owner."
+)
 RUNTIME_WAIT_MESSAGE = (
     "Waiting for the Agent runtime to recover. This task will resume automatically."
 )
@@ -18,6 +22,27 @@ RUNTIME_WAIT_EXPIRED_MESSAGE = (
     "The Agent runtime did not recover within 30 minutes. Restore the service and retry this task."
 )
 RUNTIME_WAIT_LIMIT = timedelta(minutes=30)
+
+
+def is_runtime_contract_error(error: Exception) -> bool:
+    """True when a runtime failure is a non-retryable contract or manifest mismatch."""
+
+    if isinstance(error, V2PersistenceError) and isinstance(
+        error.__cause__, PiAgentRuntimeError
+    ):
+        error = error.__cause__
+    return (
+        isinstance(error, PiAgentRuntimeError)
+        and error.details.get("failure_boundary") == "runtime_contract"
+    )
+
+
+def user_facing_runtime_error_message(error: Exception, *, fallback: str) -> str:
+    """Return a user-safe error message, hiding developer hints for contract mismatches."""
+
+    if is_runtime_contract_error(error):
+        return RUNTIME_CONTRACT_FAILURE_MESSAGE
+    return str(error) or fallback
 
 
 @dataclass(frozen=True)
@@ -63,7 +88,11 @@ def recoverable_runtime_outage(error: Exception) -> bool:
     )
 
 
-def require_agent_runtime_ready(settings: Settings) -> None:
+def require_agent_runtime_ready(
+    settings: Settings,
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> None:
     """A bounded health-only probe; never submit a model or expose private diagnostics."""
 
     client = PiAgentRuntimeClient(
@@ -72,10 +101,13 @@ def require_agent_runtime_ready(settings: Settings) -> None:
         protocol_version=settings.agent_runtime_protocol_version,
         connect_timeout_seconds=2,
         read_timeout_seconds=2,
+        transport=transport,
     )
     try:
         client.health()
     except PiAgentRuntimeError as error:
+        if error.details.get("failure_boundary") == "runtime_contract":
+            raise
         cause = error.__cause__
         if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code < 500:
             raise PiAgentRuntimeError(

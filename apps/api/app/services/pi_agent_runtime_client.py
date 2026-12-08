@@ -127,9 +127,11 @@ class PiAgentRuntimeClient:
                 f"({', '.join(mismatched_fields)}). " + CONTRACT_MISMATCH_HINT,
                 retryable=False,
                 details={
-                    "failure_boundary": "runtime_readiness",
+                    "expected_contract_digest": expected.contract_digest,
+                    "failure_boundary": "runtime_contract",
                     "hint": CONTRACT_MISMATCH_HINT,
                     "mismatched_fields": mismatched_fields,
+                    "received_contract_digest": health.contract_digest,
                     "retryable": False,
                     "terminal_code": "agent_protocol_mismatch",
                 },
