@@ -18,7 +18,7 @@ describe("Skill bundle packaging", () => {
       "tsx scripts/verify-skills.ts",
     );
     expect(dockerfile).toContain(
-      "COPY agent/scripts/verify-skills.ts ./scripts/verify-skills.ts",
+      "COPY agent/scripts ./scripts",
     );
     expect(dockerfile.indexOf("RUN npm run verify:skills")).toBeGreaterThan(-1);
     expect(dockerfile.indexOf("RUN npm run verify:skills")).toBeLessThan(

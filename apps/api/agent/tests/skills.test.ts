@@ -14,44 +14,36 @@ const skillRoot = resolve(
 );
 
 describe("trusted skill bundle", () => {
-  it("loads only manifest-pinned skill markdown with verified digests", async () => {
-    const descriptor = getOperationDescriptor(
-      "character_designer",
-      "character_prompt",
-    );
-    const skills = await loadRequiredSkills(descriptor, [
-      "reference_asset_selection",
-    ]);
+  it("loads only the manifest-pinned skill declared by the operation", async () => {
+    const descriptor = getOperationDescriptor("character_prompt");
+    const skills = await loadRequiredSkills(descriptor);
 
-    expect(skills.map((skill) => skill.skill_id)).toContain("character_prompt_expansion");
-    expect(skills.map((skill) => skill.skill_id)).toContain("reference_asset_selection");
-    expect(skills.map((skill) => skill.skill_id)).not.toContain(
-      "scene_spec_extraction",
-    );
+    expect(skills.map((skill) => skill.skill_id)).toEqual([
+      "video_agent_character_design",
+    ]);
     expect(skills.every((skill) => skill.content.length > 0)).toBe(true);
     expect(skills.every((skill) => /^[a-f0-9]{64}$/.test(skill.sha256))).toBe(true);
   });
 
-  it("rejects optional skills that are not declared by the operation", async () => {
-    const descriptor = getOperationDescriptor(
-      "character_designer",
-      "character_prompt",
-    );
+  it("loads no skills for operations without a required skill", async () => {
+    const descriptor = getOperationDescriptor("workflow_conversation");
+    await expect(loadRequiredSkills(descriptor)).resolves.toEqual([]);
+  });
+
+  it("rejects any optional skill selection", async () => {
+    const descriptor = getOperationDescriptor("character_prompt");
 
     await expect(
-      loadRequiredSkills(descriptor, ["scene_spec_extraction"]),
+      loadRequiredSkills(descriptor, ["video_agent_scene_design"]),
     ).rejects.toThrow("agent_optional_skill_not_allowed");
   });
 
   it("fails closed for missing required skills and context overflow", async () => {
-    const descriptor = getOperationDescriptor(
-      "character_designer",
-      "character_prompt",
-    );
+    const descriptor = getOperationDescriptor("character_prompt");
     await expect(
       loadRequiredSkills({
         ...descriptor,
-        required_skills: ["missing_skill"],
+        required_skill: "missing_skill",
       }),
     ).rejects.toThrow("agent_required_skill_missing");
     await expect(
@@ -63,18 +55,22 @@ describe("trusted skill bundle", () => {
   });
 
   it("verifies every manifest entry and rejects a one-byte mutation", async () => {
+    const manifest = JSON.parse(
+      await readFile(join(skillRoot, "manifest.json"), "utf-8"),
+    ) as { skills: unknown[] };
     const verified = await verifySkillBundle();
-    expect(verified.skills.size).toBe(21);
+    expect(verified.skills.size).toBe(manifest.skills.length);
+    expect(verified.skills.size).toBe(15);
 
     const temporaryRoot = await mkdtemp(join(tmpdir(), "adcraft-skills-"));
     await cp(skillRoot, temporaryRoot, { recursive: true });
     const target = join(
       temporaryRoot,
-      "character_prompt_expansion",
+      "video_agent_character_design",
       "SKILL.md",
     );
     const bytes = await readFile(target);
-    await writeFile(target, bytes.subarray(0, bytes.length - 1));
+    await writeFile(target, bytes.subarray(0, bytes.length - 2));
 
     await expect(verifySkillBundle(temporaryRoot)).rejects.toThrow(
       "agent_skill_digest_mismatch",

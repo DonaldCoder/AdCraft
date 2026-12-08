@@ -2,6 +2,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { loadRuntimeManifest } from "../src/manifest.js";
 import { createAgentRuntimeServer } from "../src/server.js";
 import type { AgentModelAdapter, EventSink } from "../src/runtime.js";
 import type { AgentRunRequest } from "../src/generated/agent-runtime.js";
@@ -12,18 +13,21 @@ const request: AgentRunRequest = {
   protocol_version: "1",
   run_id: "arun_test",
   request_id: "req_test",
-  agent_name: "front_desk",
+  contract_digest: loadRuntimeManifest().contract_digest,
+  context_snapshot_id: "ctx_test",
+  agent_name: "video_agent",
   operation: "workflow_creation",
   deadline_at: new Date(Date.now() + 5 * 60_000).toISOString(),
-  model_policy_id: "front_desk.workflow_creation.v1",
+  model_policy_id: "video_agent.workflow_creation.v1",
   context: {
-    operation: "workflow_creation",
+    context_kind: "front_desk_intent",
+    frozen_facts: {},
     user_input: "Create a product launch workflow.",
   },
   policy: {
     max_turns: 4,
     max_tool_calls: 4,
-    max_handoffs: 1,
+    max_handoffs: 0,
     timeout_seconds: 2,
     max_input_bytes: 4096,
     max_output_bytes: 4096,
@@ -96,6 +100,21 @@ describe("agent runtime server", () => {
       expect.objectContaining({ event_type: "run_started" }),
       expect.objectContaining({ event_type: "run_completed" }),
     ]);
+  });
+
+  it("rejects requests pinned to a different contract digest", async () => {
+    const baseUrl = await start();
+    const response = await fetch(`${baseUrl}/internal/v1/agent-runs`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ...request, contract_digest: "0".repeat(64) }),
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: "agent_contract_mismatch" });
   });
 
   it("cancels a running request without emitting two terminal events", async () => {
@@ -245,7 +264,7 @@ describe("agent runtime server", () => {
           protocol_version: "1",
           seq: 0,
           run_id: "arun_test",
-          agent_name: "front_desk",
+          agent_name: "video_agent",
           event_type: "output_delta",
           created_at: new Date().toISOString(),
           payload: { text: "x".repeat(1000) },
@@ -275,7 +294,7 @@ describe("agent runtime server", () => {
           protocol_version: "1",
           seq: 0,
           run_id: "arun_event_budget",
-          agent_name: "front_desk",
+          agent_name: "video_agent",
           event_type: "output_delta",
           created_at: new Date().toISOString(),
           payload: { text: "x".repeat(1000) },

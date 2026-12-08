@@ -1,68 +1,60 @@
 import { describe, expect, it } from "vitest";
 
+import { AGENT_CAPABILITY_CONTRACT } from "../src/generated/agent-capabilities.js";
 import {
-  agentForSemanticFamily,
   getAgentDefinition,
   getOperationDescriptor,
   listOperationDescriptors,
   listAgentDefinitions,
-  operationClass,
   toolsForOperation,
 } from "../src/registry.js";
 
 describe("immutable agent registry", () => {
-  it("registers the bounded V2 expert set without final composition", () => {
+  it("registers a single video agent without final composition", () => {
     const names = listAgentDefinitions().map((definition) => definition.name);
 
-    expect(names).toEqual([
-      "front_desk",
-      "script_writer",
-      "product_designer",
-      "character_designer",
-      "scene_designer",
-      "storyboard_artist",
-      "video_director",
-      "bgm_director",
-      "quick_media_agent",
-    ]);
+    expect(names).toEqual(["video_agent"]);
     expect(names).not.toContain("final_composition");
+    expect(() =>
+      getAgentDefinition("front_desk" as unknown as "video_agent"),
+    ).toThrow("agent_registry_entry_not_found");
   });
 
-  it("allows only front desk to hand off and keeps child depth bounded", () => {
-    expect(getAgentDefinition("front_desk").max_handoffs).toBeGreaterThan(0);
-    expect(getAgentDefinition("script_writer").max_handoffs).toBe(0);
-    expect(getAgentDefinition("character_designer").max_handoffs).toBe(0);
+  it("never allows handoffs from the agent or any operation", () => {
+    expect(getAgentDefinition("video_agent").max_handoffs).toBe(0);
+    expect(
+      listOperationDescriptors().every((descriptor) => descriptor.max_handoffs === 0),
+    ).toBe(true);
   });
 
-  it("maps every supported semantic family to exactly one owner", () => {
-    expect(agentForSemanticFamily("product_main")).toBe("product_designer");
-    expect(agentForSemanticFamily("character_side")).toBe("character_designer");
-    expect(agentForSemanticFamily("scene_main")).toBe("scene_designer");
-    expect(agentForSemanticFamily("shot_cell_3")).toBe("storyboard_artist");
-    expect(agentForSemanticFamily("shot_cell_12")).toBe("storyboard_artist");
-    expect(agentForSemanticFamily("shot_video_segment")).toBe("video_director");
-    expect(agentForSemanticFamily("bgm_track")).toBe("bgm_director");
-    expect(agentForSemanticFamily("free_audio")).toBe("quick_media_agent");
-    expect(() => agentForSemanticFamily("final_composition")).toThrow(
-      "agent_semantic_family_not_allowed",
+  it("mirrors the generated capability contract exactly", () => {
+    const [source] = AGENT_CAPABILITY_CONTRACT.agents;
+    const definition = getAgentDefinition("video_agent");
+
+    expect(definition.operations).toEqual(source.operations);
+    expect(listOperationDescriptors().map((descriptor) => descriptor.operation)).toEqual(
+      source.operations,
     );
   });
 
-  it("classifies dynamic shot cells and declares operation-scoped capabilities", () => {
-    expect(["shot_cell_1", "shot_cell_4", "shot_cell_12"].map(operationClass)).toEqual([
-      "shot_cell",
-      "shot_cell",
-      "shot_cell",
-    ]);
-    const descriptor = getOperationDescriptor(
-      "character_designer",
-      "character_prompt",
-    );
+  it("declares operation-scoped capabilities and a single required skill", () => {
+    const descriptor = getOperationDescriptor("character_prompt");
 
-    expect(descriptor.required_skills).toContain("character_prompt_expansion");
-    expect(descriptor.required_skills).not.toContain("scene_spec_extraction");
+    expect(descriptor.agent_name).toBe("video_agent");
+    expect(descriptor.capability_id).toBe("character_design");
+    expect(descriptor.required_skill).toBe("video_agent_character_design");
     expect(descriptor.allowed_tools).toEqual(["submit_structured_result"]);
     expect(descriptor.max_skill_context_bytes).toBeGreaterThan(0);
+
+    const options = getOperationDescriptor("propose_scene_options");
+    expect(options.capability_id).toBe("scene_design");
+    expect(options.context_contract_name).toBe("CapabilityInvocationContextV2");
+    expect(options.validation_profile).toBe("proposal_candidate_count_v1");
+
+    expect(getOperationDescriptor("workflow_conversation").required_skill).toBeNull();
+    expect(() => getOperationDescriptor("final_composition")).toThrow(
+      "agent_operation_not_allowed",
+    );
   });
 
   it("enumerates every operation descriptor without media or final-composition tools", () => {
@@ -80,37 +72,18 @@ describe("immutable agent registry", () => {
       descriptors.flatMap((descriptor) => descriptor.allowed_tools),
     ).not.toContain("start_final_composition_render");
     expect(
-      descriptors.filter(
-        (descriptor) =>
-          descriptor.agent_name === "quick_media_agent" &&
-          descriptor.operation === "free_video",
-      ),
+      descriptors.filter((descriptor) => descriptor.operation === "free_video"),
     ).toHaveLength(1);
   });
 
-  it("exposes only bounded Python tools and never final composition", () => {
-    expect(toolsForOperation("character_designer", "targeted_revision")).toEqual([
-      "list_canvas_targets",
-      "resolve_canvas_target",
-      "read_target_context",
-      "submit_structured_result",
-      "save_prompt_revision",
-      "start_slot_generation",
-      "select_asset_version",
-      "discard_working_version",
-    ]);
-    expect(toolsForOperation("quick_media_agent", "free_video")).toEqual([
-      "submit_structured_result",
-      "start_free_media_generation",
-    ]);
-    expect(
-      toolsForOperation("front_desk", "workflow_creation"),
-    ).toEqual(["submit_structured_result"]);
-    expect(
-      toolsForOperation("front_desk", "workflow_conversation"),
-    ).toEqual(["submit_structured_result"]);
-    expect(
-      toolsForOperation("video_director", "targeted_revision"),
-    ).not.toContain("start_final_composition_render");
+  it("exposes only structured result submission as a tool", () => {
+    for (const descriptor of listOperationDescriptors()) {
+      expect(toolsForOperation(descriptor.operation)).toEqual([
+        "submit_structured_result",
+      ]);
+    }
+    expect(() => toolsForOperation("targeted_revision")).toThrow(
+      "agent_operation_not_allowed",
+    );
   });
 });

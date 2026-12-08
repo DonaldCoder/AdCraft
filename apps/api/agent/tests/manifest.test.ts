@@ -13,6 +13,16 @@ const inputs = {
   runtimeVersion: "1.0.0",
   protocolVersion: "1" as const,
   contract: { title: "AgentRunRequest", type: "object" },
+  capabilities: {
+    contract_version: "1",
+    agents: [
+      {
+        name: "video_agent",
+        model_role: "agent",
+        operations: ["workflow_creation", "character_prompt"],
+      },
+    ],
+  },
   prompts: [
     { prompt_id: "prompt.b", prompt_version: "1", prompt_digest: "b".repeat(64) },
     { prompt_id: "prompt.a", prompt_version: "1", prompt_digest: "a".repeat(64) },
@@ -51,6 +61,31 @@ describe("runtime manifest", () => {
     expect(
       buildRuntimeManifest({
         ...inputs,
+        capabilities: {
+          ...inputs.capabilities,
+          agents: [
+            {
+              ...inputs.capabilities.agents[0]!,
+              operations: [...inputs.capabilities.agents[0]!.operations].reverse(),
+            },
+          ],
+        },
+      }).capability_digest,
+    ).toBe(first.capability_digest);
+    expect(
+      buildRuntimeManifest({
+        ...inputs,
+        capabilities: {
+          ...inputs.capabilities,
+          agents: [
+            { ...inputs.capabilities.agents[0]!, operations: ["workflow_creation"] },
+          ],
+        },
+      }).capability_digest,
+    ).not.toBe(first.capability_digest);
+    expect(
+      buildRuntimeManifest({
+        ...inputs,
         prompts: [{ ...inputs.prompts[0]!, prompt_version: "2" }],
       }).prompt_digest,
     ).not.toBe(first.prompt_digest);
@@ -68,6 +103,10 @@ describe("runtime manifest", () => {
     const second = join(directory, "second.json");
     await writeFile(join(directory, "schema.json"), JSON.stringify(inputs.contract));
     await writeFile(
+      join(directory, "capabilities.json"),
+      JSON.stringify(inputs.capabilities),
+    );
+    await writeFile(
       join(directory, "skills.json"),
       JSON.stringify({ version: "1", skills: inputs.skills }),
     );
@@ -75,6 +114,7 @@ describe("runtime manifest", () => {
     await generateRuntimeManifest({
       outputPath: first,
       schemaPath: join(directory, "schema.json"),
+      capabilityPath: join(directory, "capabilities.json"),
       skillManifestPath: join(directory, "skills.json"),
       runtimeVersion: inputs.runtimeVersion,
       prompts: inputs.prompts,
@@ -82,6 +122,7 @@ describe("runtime manifest", () => {
     await generateRuntimeManifest({
       outputPath: second,
       schemaPath: join(directory, "schema.json"),
+      capabilityPath: join(directory, "capabilities.json"),
       skillManifestPath: join(directory, "skills.json"),
       runtimeVersion: inputs.runtimeVersion,
       prompts: [...inputs.prompts].reverse(),

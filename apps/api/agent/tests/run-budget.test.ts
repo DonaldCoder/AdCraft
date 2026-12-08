@@ -5,7 +5,7 @@ import { RunBudget } from "../src/run-budget.js";
 const policy = {
   max_turns: 1,
   max_tool_calls: 1,
-  max_handoffs: 1,
+  max_handoffs: 0 as const,
   timeout_seconds: 2,
   max_input_bytes: 10,
   max_output_bytes: 10,
@@ -17,12 +17,17 @@ describe("RunBudget", () => {
     const budget = new RunBudget(policy, 2_000, () => 1_000);
     budget.consumeTurn();
     budget.consumeToolCall();
-    budget.consumeHandoff();
     budget.observeInput(10);
     budget.observeOutput(10);
     budget.observeEvent(10);
 
     expect(() => budget.consumeTurn()).toThrow("agent_run_budget_exceeded");
+  });
+
+  it("rejects any handoff because the policy allows none", () => {
+    const budget = new RunBudget(policy, 2_000, () => 1_000);
+
+    expect(() => budget.consumeHandoff()).toThrow("agent_run_budget_exceeded");
   });
 
   it("checks the shared absolute deadline before activity", () => {
