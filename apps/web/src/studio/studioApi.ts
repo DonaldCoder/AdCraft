@@ -65,8 +65,6 @@ export type Budget = { limit_fen: number; settled_fen: number; reserved_fen: num
 export type Capability = { code: string; kind: string; provider_id: string; model_id: string; price_unit: string; price_fen: number | null; enabled: boolean };
 
 export const studioApi = {
-  bootstrap: (body: { workspace_name: string; slug: string; email: string; display_name: string }) =>
-    studioFetch<{ workspace_id: string; user_id: string; token: string; role: string }>("/bootstrap", { method: "POST", body: JSON.stringify(body) }),
   budget: (campaignId: string) => studioFetch<Budget>(`/campaigns/${campaignId}/budget`),
   capabilities: () => studioFetch<Capability[]>("/capabilities"),
   generationJobs: (campaignId: string) => studioFetch<GenerationJob[]>(`/campaigns/${campaignId}/generation-jobs`),
