@@ -123,4 +123,18 @@ describe("Quality Lab and delivery pages", () => {
     expect(screen.getByText(/SH-002 PASS/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "下载成片" }).getAttribute("href")).toBe("/api/studio/v1/deliveries/d1/download");
   });
+
+  it("guides unauthenticated users and bootstraps a workspace from Settings", async () => {
+    localStorage.clear();
+    mockFetch({
+      "/brand-profile": {},
+      "/bootstrap": { workspace_id: "ws-boot", user_id: "u1", token: "tok-new", role: "OWNER" },
+    });
+    render(<MemoryRouter initialEntries={["/settings"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/尚未配置访问凭证/)).toBeTruthy();
+    screen.getByRole("button", { name: "初始化 Workspace" }).click();
+    expect(await screen.findByText(/Workspace 已初始化（ws-boot）/)).toBeTruthy();
+    expect(localStorage.getItem("studio.workspace")).toBe("ws-boot");
+    expect(localStorage.getItem("studio.token")).toBe("tok-new");
+  });
 });

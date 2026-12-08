@@ -30,12 +30,20 @@ export function StudioLayout() {
     ["/studio", "总览"], ["/studio/personas", "人物"], ["/studio/products", "产品"], ["/studio/backgrounds", "背景"],
     ["/studio/bibles", "Production Bible"], ["/studio/campaigns", "Campaign"], ["/studio/agents", "Agent"], ["/studio/llm", "模型"], ["/studio/approvals", "审批"], ["/studio/settings", "设置"],
   ];
+  const hasToken = Boolean(loadSession().token);
   return (
     <div style={{ display: "flex", minHeight: "100vh" }}>
       <nav aria-label="Studio" style={{ width: 180, padding: 16, display: "grid", alignContent: "start", gap: 8 }}>
         {links.map(([to, label]) => <NavLink key={to} to={to} end={to === "/studio"}>{label}</NavLink>)}
       </nav>
-      <main style={{ flex: 1, padding: 24 }}><Outlet /></main>
+      <main style={{ flex: 1, padding: 24 }}>
+        {!hasToken && (
+          <p role="status" style={{ padding: 12, marginBottom: 16, border: "1px solid #d97706", borderRadius: 6 }}>
+            尚未配置访问凭证，请先 <Link to="/studio/settings">前往设置页初始化 Workspace 或填写 API Token</Link>。
+          </p>
+        )}
+        <Outlet />
+      </main>
     </div>
   );
 }
@@ -159,9 +167,40 @@ export function ApprovalsPage() {
 
 export function SettingsPage() {
   const [session, setSession] = useState(loadSession());
+  const [boot, setBoot] = useState({ workspace_name: "AdCraft Studio", slug: "studio", email: "owner@example.com", display_name: "Owner" });
+  const [bootMsg, setBootMsg] = useState<string | null>(null);
+  const [bootErr, setBootErr] = useState<string | null>(null);
   const brand = useLoad(() => studioApi.brandProfile().catch(() => ({})), []);
+  async function handleBootstrap(e: React.FormEvent) {
+    e.preventDefault();
+    setBootMsg(null);
+    setBootErr(null);
+    try {
+      const res = await studioApi.bootstrap(boot);
+      const next = { token: res.token, workspaceId: res.workspace_id };
+      saveSession(next);
+      setSession(next);
+      setBootMsg(`Workspace 已初始化（${res.workspace_id}），凭证已保存到当前浏览器。`);
+      brand.reload();
+    } catch (err) {
+      setBootErr(err instanceof Error ? err.message : String(err));
+    }
+  }
   return (
     <section><h1>设置</h1>
+      <h2>首次初始化 Workspace</h2>
+      <p>仅在尚未创建任何 Workspace 时可用；成功后会自动把 OWNER 凭证保存到当前浏览器。</p>
+      <form onSubmit={handleBootstrap} style={{ display: "grid", gap: 8, maxWidth: 420, marginBottom: 24 }}>
+        <label>Workspace 名称 <input value={boot.workspace_name} onChange={(e) => setBoot({ ...boot, workspace_name: e.target.value })} required /></label>
+        <label>Slug <input value={boot.slug} onChange={(e) => setBoot({ ...boot, slug: e.target.value })} required /></label>
+        <label>Owner 邮箱 <input type="email" value={boot.email} onChange={(e) => setBoot({ ...boot, email: e.target.value })} required /></label>
+        <label>显示名称 <input value={boot.display_name} onChange={(e) => setBoot({ ...boot, display_name: e.target.value })} required /></label>
+        <button type="submit">初始化 Workspace</button>
+      </form>
+      {bootMsg && <p role="status">{bootMsg}</p>}
+      {bootErr && <p role="alert">初始化失败：{bootErr}</p>}
+
+      <h2>手动填写会话凭证</h2>
       <form onSubmit={(e) => { e.preventDefault(); saveSession(session); brand.reload(); }}>
         <label>API Token <input type="password" value={session.token} onChange={(e) => setSession({ ...session, token: e.target.value })} /></label>
         <label>Workspace ID <input value={session.workspaceId} onChange={(e) => setSession({ ...session, workspaceId: e.target.value })} /></label>
