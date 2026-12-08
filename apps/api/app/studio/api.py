@@ -769,3 +769,161 @@ async def provider_webhook(provider_id: str, request: Request, settings: Setting
     for session in _session(settings):
         outcome = gen_service.provider_events_for_webhook(session, provider_id, event_id=event_id, provider_job_id=provider_job_id, payload=payload)
     return JSONResponse(status_code=200, content=outcome)
+
+
+# --------------------------------------------------------------------------- m5: QA, Quality Lab, rework, EDL, delivery, ops
+from app.studio import ops as studio_ops  # noqa: E402
+from app.studio.delivery import service as delivery_service  # noqa: E402
+from app.studio.qa import service as qa_service  # noqa: E402
+
+
+class QaStartBody(BaseModel):
+    spec: dict[str, Any] = Field(default_factory=dict)
+    job_id: str | None = None
+
+
+class SelectBody(BaseModel):
+    mode: str = "PASS"
+    reason: str = ""
+
+
+class AnnotationBody(BaseModel):
+    t_start_ms: int
+    t_end_ms: int
+    dimension: str
+    severity: str = "WARN"
+    note: str = ""
+
+
+class EscalationBody(BaseModel):
+    decision: str
+    reason: str
+
+
+@router.post("/shots/{shot_id}/qa-runs", status_code=201)
+def qa_start(shot_id: str, body: QaStartBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return qa_service.start_run(c.s, c.p, c.storage, shot_id, spec=body.spec, job_id=body.job_id)
+
+
+@router.get("/shots/{shot_id}/qa-runs")
+def qa_list(shot_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return qa_service.list_runs(c.s, c.p, shot_id)
+
+
+@router.get("/qa-runs/{qa_run_id}")
+def qa_get(qa_run_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return qa_service.get_run(c.s, c.p, qa_run_id)
+
+
+@router.post("/qa-runs/{qa_run_id}/complete")
+def qa_complete(qa_run_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    c.p.require("write")
+    return qa_service.complete_run(c.s, qa_run_id, c.p)
+
+
+@router.get("/qa-runs/{qa_run_id}/frames/{frame_id}")
+def qa_frame(qa_run_id: str, frame_id: str, c: Ctx = Depends(ctx)) -> Response:
+    return Response(content=qa_service.frame_bytes(c.s, c.p, c.storage, qa_run_id, frame_id), media_type="image/png")
+
+
+@router.get("/qa-runs/{qa_run_id}/media")
+def qa_media(qa_run_id: str, c: Ctx = Depends(ctx)) -> Response:
+    return Response(content=qa_service.media_bytes(c.s, c.p, c.storage, qa_run_id), media_type="video/mp4")
+
+
+@router.post("/qa-runs/{qa_run_id}/annotations", status_code=201)
+def qa_annotate(qa_run_id: str, body: AnnotationBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return delivery_service.add_annotation(c.s, c.p, qa_run_id, **body.model_dump())
+
+
+@router.get("/qa-runs/{qa_run_id}/annotations")
+def qa_annotations(qa_run_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return qa_service.list_annotations(c.s, c.p, qa_run_id)
+
+
+@router.post("/qa-runs/{qa_run_id}/rework", status_code=201)
+def qa_rework(qa_run_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return qa_service.trigger_rework(c.s, c.p, c.storage, qa_run_id)
+
+
+@router.post("/qa-runs/{qa_run_id}/manual-rework", status_code=201)
+def qa_manual_rework(qa_run_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return qa_service.manual_rework(c.s, c.p, c.storage, qa_run_id)
+
+
+@router.post("/reworks/{rework_id}/continue")
+def rework_continue(rework_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return qa_service.continue_rework(c.s, c.p, c.storage, rework_id)
+
+
+@router.post("/reworks/{rework_id}/decision")
+def rework_decision(rework_id: str, body: EscalationBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return qa_service.decide_escalation(c.s, c.p, c.storage, rework_id, decision=body.decision, reason=body.reason)
+
+
+@router.get("/campaigns/{campaign_id}/reworks")
+def reworks_list(campaign_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return qa_service.list_reworks(c.s, c.p, campaign_id)
+
+
+@router.post("/qa-runs/{qa_run_id}/select", status_code=201)
+def qa_select(qa_run_id: str, body: SelectBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return delivery_service.select_clip(c.s, c.p, qa_run_id, mode=body.mode, reason=body.reason)
+
+
+@router.get("/campaigns/{campaign_id}/quality-lab")
+def quality_lab(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return qa_service.quality_lab(c.s, c.p, campaign_id)
+
+
+@router.post("/campaigns/{campaign_id}/edl", status_code=201)
+def edl_build(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return delivery_service.build_edl(c.s, c.p, campaign_id)
+
+
+@router.get("/campaigns/{campaign_id}/edl")
+def edl_latest(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return delivery_service.latest_edl(c.s, c.p, campaign_id)
+
+
+@router.post("/edls/{edl_id}/render", status_code=201)
+def edl_render(edl_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return delivery_service.render(c.s, c.p, c.storage, edl_id)
+
+
+@router.get("/campaigns/{campaign_id}/deliveries")
+def deliveries(campaign_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return delivery_service.list_deliveries(c.s, c.p, campaign_id)
+
+
+@router.post("/deliveries/{delivery_id}/g4", status_code=201)
+def delivery_g4(delivery_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return delivery_service.request_g4(c.s, c.p, delivery_id)
+
+
+@router.post("/deliveries/{delivery_id}/finalize")
+def delivery_finalize(delivery_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return delivery_service.finalize(c.s, c.p, c.storage, delivery_id)
+
+
+@router.get("/deliveries/{delivery_id}/download")
+def delivery_download(delivery_id: str, c: Ctx = Depends(ctx)) -> Response:
+    return Response(content=delivery_service.download(c.s, c.p, c.storage, delivery_id), media_type="video/mp4",
+                    headers={"Content-Disposition": f'attachment; filename="{delivery_id}.mp4"'})
+
+
+@router.get("/ops/health")
+def ops_health(s: Session = Depends(anon)) -> dict[str, Any]:
+    return studio_ops.health(s)
+
+
+@router.get("/ops/metrics")
+def ops_metrics(c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    c.p.require("read")
+    return studio_ops.metrics(c.s, c.p.workspace_id)
+
+
+@router.get("/ops/metrics.prom")
+def ops_metrics_prom(c: Ctx = Depends(ctx)) -> Response:
+    c.p.require("read")
+    return Response(content=studio_ops.prometheus(studio_ops.metrics(c.s, c.p.workspace_id)), media_type="text/plain; version=0.0.4")

@@ -147,3 +147,59 @@ Run: `python -m app.studio.generation.worker --role provider` and `--role media`
 - PostgreSQL 18 was exercised locally for schema bootstrap, guards, the full generation flow and concurrent reservations; MinIO itself and `docker-compose.studio.yml` were not run (S3 code tested with moto only). The Alembic chain remains SQLite-oriented; PostgreSQL uses `bootstrap_studio_schema`.
 - LLM cost is not counted in the generation budget (LLM calls carry no campaign id).
 - Browser E2E for the generation page is pending.
+
+# m5 — QA, targeted rework, edit & delivery
+
+Flow per shot: generated clip (m4 `GenerationRecord`) → `POST /shots/{id}/qa-runs` runs the **deterministic checks on the exact stored bytes** and opens an A9 task → A9 (LLM, contract double in tests) adds findings → `POST /qa-runs/{id}/complete` merges them → verdict `PASSED | FAILED | NEEDS_INPUT | BLOCKED`.
+
+**Deterministic checks** (`qa/checks.py`; ffmpeg/Pillow, no model): `CONTAINER_PROFILE` (9:16, duration vs shot), `FRAME_INTEGRITY` (black/frozen frames), `AUDIO_POLICY` (no dialogue/VO), `LABEL_OCR` (EAN-13 decode + OCR fields + SSIM vs L0), `PACKAGING_GEOMETRY` (dHash/ROI), `FACE_EMBEDDING` (appearance proxy — **not** a face-recognition model), `CLOTHING_COLOR` (ΔE), `SCENE_ANCHOR` (template match), plus `PROVENANCE` (clip hash ↔ record ↔ prompt ↔ bundle ↔ rights). A required check with no spec, no OCR engine or an unreadable ROI is `NOT_RUN`/`ERROR` → verdict `NEEDS_INPUT`, never PASS. Severity: HARD_FAIL blocks; WARN (clothing colour, scene anchor) is recorded but does not fail the clip. A9 can add findings but **cannot overturn a deterministic FAIL**, and every HARD_FAIL it reports must cite an existing evidence frame (otherwise `NEEDS_INPUT`).
+
+**Rework** (`POST /qa-runs/{id}/rework`): only the failing shot. Label defects → `COMPOSITE_L0` (deterministic perspective composite of the pinned L0 artwork, new derived clip with `derived_from` source hash, re-QA'd); everything else → `REGENERATE` through the normal m4 job path (G3, rights, **budget reservation**; over budget → `BLOCKED`, nothing submitted). At most **two automatic rounds** per shot; the next failure creates an `ESCALATION` that a gate-approver resolves (`CONTINUE` grants exactly one more manual round, `REPLAN`, `ABANDON`).
+
+**Selection & waivers** (`POST /qa-runs/{id}/select`): PASS needs a PASSED run; WAIVER needs the approver role and a reason, and can never waive PROVENANCE, container, label or audio failures.
+
+**Delivery**: `POST /campaigns/{id}/edl` (all six shots selected) builds a versioned EDL with a Cutia-compatible project JSON (schemaVersion 1), en-US subtitle cues, synthetic music bed (`SYNTH_TEST_TONE`) and end card; `POST /edls/{id}/render` → ffmpeg 1080×1920 h264+aac, per-shot label overlay, then the **label quality gate re-checks the rendered file** (barcode must decode, OCR 100 %, SSIM ≥ 0.75). Failure ⇒ status `FAILED`, nothing exportable. `DeliveryManifest` (per clip: QA run, media/prompt/bundle hashes, references, budget) is hashed; **G4** approves that exact manifest hash (the creator cannot approve their own delivery); `finalize` re-verifies approval, hash and provenance; `download` re-hashes the stored bytes and refuses tampered files.
+
+Pages: `/studio/campaigns/:id/quality` (Quality Lab — rounds, evidence frames, provenance, rework/escalation, select/waive) and `/studio/campaigns/:id/delivery` (EDL, render, label gate, manifest, G4, download).
+
+## Run (m5 additions)
+```bash
+pip install pillow            # now a declared dependency
+# ffmpeg/ffprobe must be on PATH; OCR: install `tesseract` (+ chi/eng data) or the label OCR check reports NOT_RUN
+python -m app.studio.qa.worker --interval 3         # executes A9 tasks, completes QA runs, advances reworks
+python -m app.studio.generation.worker --role all    # m4 workers
+curl $API/api/studio/v1/ops/health                   # database / ffmpeg / OCR / LLM / provider configuration
+curl -H "Authorization: Bearer …" -H "X-Workspace-Id: …" $API/api/studio/v1/ops/metrics.prom
+```
+`STUDIO_OCR_COMMAND` (default `tesseract`) and `STUDIO_OCR_LANGS` (default `eng`) select the OCR engine.
+
+## Observability, backup & recovery
+- `/ops/health` (unauthenticated, no tenant data), `/ops/metrics` (JSON) and `/ops/metrics.prom` (Prometheus text): job/task/QA/rework/delivery counts and settled cost. Audit + outbox rows exist for every QA, rework, selection, G4 and finalize action.
+- `python scripts/studio_backup.py backup --out DIR | verify --src DIR | restore --src DIR [--force]` — SQLite online backup (or `pg_dump`), copy of local object storage, `MANIFEST.json` with SHA-256 of every file. Restore verifies first and refuses damaged backups or overwriting a live DB without `--force`. For S3/MinIO use bucket versioning or `mc mirror`.
+- Recovery drill: stop API + workers → `restore --force` → `verify` → start API → `/ops/health` → start workers (expired leases become `SUBMIT_UNKNOWN` and reconcile; QA worker re-picks `AWAITING_AGENT` runs; `GENERATING` reworks continue when their job finishes). A delivered file is trustworthy only if `download` succeeds (hash re-check) and its `final_hash` equals the manifest.
+
+## Requirement coverage (m5)
+| Requirement | Code | Test |
+|---|---|---|
+| A9 + 14-dimension model, evidence frames/time ranges | `qa/dimensions.py`, `qa/service.judge/complete_run`, `annotations` | `test_good_clip_passes_and_is_selectable_with_full_evidence`, `test_a9_findings_need_real_evidence_frames`, `test_a9_finding_with_a_real_frame_fails_the_clip` |
+| A9 cannot override deterministic FAIL | `service.judge` | `test_a9_cannot_override_deterministic_failure_or_invent_evidence` |
+| Five deterministic checks (+container/frame/audio) | `qa/checks.py`, `media/*` | `test_m5_media.py` (good clip passes, each defect caught by its own check, NOT_RUN/ERROR rules) |
+| ≤2 automatic targeted reworks, escalation, budget-aware | `service.trigger_rework/decide_escalation/manual_rework` | `test_regeneration_rounds_stop_at_two_then_a_person_decides`, `test_rework_blocked_by_budget_escalates_instead_of_overspending` |
+| Label deterministic composite / OCR / barcode / quality gate | `media/labels.py`, `service.composite_clip`, `delivery.label_gate` | `test_label_defect_is_repaired_by_deterministic_l0_composite`, `test_failing_label_gate_leaves_nothing_exportable` |
+| Selection, waiver rules, provenance | `delivery/service.select_clip`, `qa/service.provenance_check` | `test_waiver_rules`, `test_missing_requirements_never_pass`, `test_rights_revoked_after_selection_blocks_render` |
+| EDL / Cutia JSON / subtitles / music / end card | `delivery/service.build_edl` | `test_full_delivery_render_manifest_g4_and_download` |
+| 1080×1920 output, DeliveryManifest, Final Hash | `delivery/service.render` | same |
+| G4 human gate, no self-approval, tamper detection | `request_g4/finalize/download` | same |
+| Workspace isolation, immutability triggers | `models`, migration `20261205_01` | `test_cross_workspace_access_is_hidden`, trigger assertions in the delivery/QA tests |
+| Observability, backup/restore | `ops.py`, `scripts/studio_backup.py`, `qa/worker.py` | `test_ops_health_reports_dependencies`, `test_m5_ops.py` |
+| Pages | `StudioQaPages.tsx` | `StudioPages.test.tsx` (Quality Lab / delivery) |
+
+Test layers: **Unit** `test_m5_media.py`, `test_m5_ops.py` · **Contract** FakeLlm (A9) + FakeAdapter (provider) + `StubOcr` · **Integration/Workflow** `test_m5_workflow.py` (API → DB → ffmpeg → storage, real mp4s) · **E2E** the full six-shot path in `test_full_delivery_…` drives generate → QA → select → EDL → render → G4 → download over the HTTP API; browser-level E2E is not claimed (see below).
+
+## Not verified in m5 (explicit)
+- **No real Provider / LLM / OCR was exercised.** All clips are synthetic ffmpeg frames generated in the tests ("合成素材"); A9 answers come from the contract double; label OCR in tests uses `StubOcr`. This sandbox has **no tesseract**, so real OCR accuracy (and the real-label 100 % OCR requirement) is unverified; without an engine the check reports `NOT_RUN` and delivery is blocked.
+- `FACE_EMBEDDING` is an appearance proxy over the pixel layout, not a face-recognition model; real identity drift (e.g. SH-006 front-face) needs a real embedder behind the `FaceEmbedder` interface.
+- Cutia JSON follows our reading of its project schema; import into the real Cutia editor was not run. Music is a synthetic test tone — no licensed music is included.
+- Output is **not** a real advertising-effect acceptance; real SKU clips (4/6 usable), real label OCR and SH-006 acceptance are deferred as agreed.
+- Backup/restore was tested on SQLite + local storage; the PostgreSQL (`pg_dump`) and S3 paths are implemented but not run here.
+- Browser E2E video of the new pages is not included; page behaviour is covered by vitest with mocked fetch.

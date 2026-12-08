@@ -45,6 +45,9 @@ def sample(kind: str, ctx: dict[str, Any]) -> dict[str, Any]:
         "PackagingViews": {"views": [{"v": "front"}]},
         "MaterialStateAtlasPlan": {"states": [{"state_kind": k, "description": "d"} for k in ("EXTRUDED", "SPREAD", "THIN_LAYER")]},
         "LabelManifest": {"label_source": "L0", "regions": []},
+        "QAReport": {"findings": [], "verdict": "PASS", "scores": {"product_fidelity": 5, "composition": 4}},
+        "ContinuityReport": {"dimensions": []},
+        "ReworkPlan": {"targets": []},
     }
     if kind in SHOT_KINDS:
         return shot_sample(kind, ctx)

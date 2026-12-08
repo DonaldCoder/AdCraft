@@ -803,3 +803,129 @@ class StudioCostLedger(_Stamped, Base):
     __table_args__ = (CheckConstraint(_in("entry_type", ("SETTLEMENT", "ADJUSTMENT")), name="ck_studio_ledger_type"),
                       UniqueConstraint("job_id", "external_reference", name="uq_studio_ledger_ref"),
                       Index("ix_studio_ledger_campaign", "campaign_id"))
+
+
+# --------------------------------------------------------------------------- m5: QA, rework, selection, EDL, delivery
+QA_VERDICTS = ("PENDING", "PASSED", "FAILED", "BLOCKED", "NEEDS_INPUT")
+REWORK_KINDS = ("REGENERATE", "COMPOSITE_L0", "ESCALATION")
+REWORK_STATUSES = ("OPEN", "GENERATING", "DONE", "BLOCKED", "DECIDED")
+DELIVERY_STATUSES = ("RENDERED", "FAILED", "G4_PENDING", "G4_REJECTED", "FINAL")
+
+
+class StudioQaRun(_Stamped, Base):
+    """One QA evaluation of one exact clip (hash). Evidence columns are immutable; verdict columns are written once by the service."""
+    __tablename__ = "studio_qa_runs"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    shot_id: Mapped[str] = mapped_column(ForeignKey("studio_shots.id"), nullable=False)
+    generation_record_id: Mapped[str] = mapped_column(Text, nullable=False)
+    round_no: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    parent_qa_run_id: Mapped[str | None] = mapped_column(Text)
+    derived_from_json: Mapped[str | None] = mapped_column(Text)
+    media_key: Mapped[str] = mapped_column(Text, nullable=False)
+    media_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    spec_json: Mapped[str] = mapped_column(Text, nullable=False)
+    spec_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    checks_json: Mapped[str] = mapped_column(Text, nullable=False)
+    frames_json: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="AWAITING_AGENT")
+    verdict: Mapped[str] = mapped_column(Text, nullable=False, default="PENDING")
+    dimensions_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    findings_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    scores_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    a9_task_id: Mapped[str | None] = mapped_column(Text)
+    a9_artifact_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    rework_plan_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    completed_at: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (CheckConstraint(_in("verdict", QA_VERDICTS), name="ck_studio_qa_verdict"),
+                      Index("ix_studio_qa_shot", "shot_id", "created_at"))
+
+
+class StudioQaAnnotation(_Stamped, Base):
+    """Timeline annotation by a person in the Quality Lab (append-only)."""
+    __tablename__ = "studio_qa_annotations"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    qa_run_id: Mapped[str] = mapped_column(ForeignKey("studio_qa_runs.id"), nullable=False)
+    t_start_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    t_end_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    dimension: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[str] = mapped_column(Text, nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    author_id: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class StudioRework(_Stamped, Base):
+    """Targeted rework of one shot. Automatic rounds are capped at two per shot; the third failure becomes an ESCALATION."""
+    __tablename__ = "studio_reworks"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    shot_id: Mapped[str] = mapped_column(ForeignKey("studio_shots.id"), nullable=False)
+    qa_run_id: Mapped[str] = mapped_column(ForeignKey("studio_qa_runs.id"), nullable=False)
+    round_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    auto: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="OPEN")
+    parent_task_id: Mapped[str | None] = mapped_column(Text)
+    revision_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    affected_json: Mapped[str] = mapped_column(Text, nullable=False)
+    job_id: Mapped[str | None] = mapped_column(Text)
+    reservation_id: Mapped[str | None] = mapped_column(Text)
+    result_qa_run_id: Mapped[str | None] = mapped_column(Text)
+    decision: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str | None] = mapped_column(Text)
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (UniqueConstraint("qa_run_id", "kind", name="uq_studio_rework_qa"),
+                      CheckConstraint(_in("kind", REWORK_KINDS), name="ck_studio_rework_kind"),
+                      CheckConstraint(_in("status", REWORK_STATUSES), name="ck_studio_rework_status"))
+
+
+class StudioShotSelection(_Stamped, Base):
+    """Which exact clip represents a shot in the cut (append-only; the newest row wins)."""
+    __tablename__ = "studio_shot_selections"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    shot_id: Mapped[str] = mapped_column(ForeignKey("studio_shots.id"), nullable=False)
+    qa_run_id: Mapped[str] = mapped_column(ForeignKey("studio_qa_runs.id"), nullable=False)
+    generation_record_id: Mapped[str] = mapped_column(Text, nullable=False)
+    media_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    mode: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    selected_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (CheckConstraint(_in("mode", ("PASS", "WAIVER")), name="ck_studio_selection_mode"),
+                      Index("ix_studio_selection_shot", "shot_id", "created_at"))
+
+
+class StudioEdl(_Stamped, Base):
+    __tablename__ = "studio_edls"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_json: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    __table_args__ = (UniqueConstraint("campaign_id", "version_no", name="uq_studio_edl_version"),)
+
+
+class StudioDelivery(_Stamped, Base):
+    """A rendered cut. Everything that defines the file is immutable; only the approval status moves."""
+    __tablename__ = "studio_deliveries"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("studio_workspaces.id"), nullable=False)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("studio_campaigns.id"), nullable=False)
+    edl_id: Mapped[str] = mapped_column(ForeignKey("studio_edls.id"), nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    error_code: Mapped[str | None] = mapped_column(Text)
+    output_key: Mapped[str | None] = mapped_column(Text)
+    final_hash: Mapped[str | None] = mapped_column(Text)
+    size_bytes: Mapped[int | None] = mapped_column(Integer)
+    probe_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    label_gate_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    manifest_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    manifest_hash: Mapped[str | None] = mapped_column(Text)
+    g4_request_id: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    finalized_by: Mapped[str | None] = mapped_column(Text)
+    finalized_at: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (CheckConstraint(_in("status", DELIVERY_STATUSES), name="ck_studio_delivery_status"),
+                      Index("ix_studio_delivery_campaign", "campaign_id", "created_at"))
