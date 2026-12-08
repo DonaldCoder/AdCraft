@@ -1,1 +1,1 @@
-- [Replit setup quirks](replit-setup-quirks.md) — package-firewall blocks, shrinkwrap'd cross-spawn, DATABASE_URL vs SQLite, .pythonlibs + py3.10 pin
+- [Replit setup quirks](replit-setup-quirks.md) — package-firewall blocks, why pi-coding-agent was dropped, DATABASE_URL vs SQLite, .pythonlibs + py3.10 pin

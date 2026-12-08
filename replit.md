@@ -28,6 +28,6 @@ Install dependencies: `cd apps/web && npm ci`, `cd apps/api/agent && npm ci`, an
 ## Replit-specific deviations from upstream
 
 - The package firewall blocks some pinned versions. Vite was bumped to 7.3.8 in both lockfiles. In the agent package, `tinypool` is overridden to 2.2.0 for vitest.
-- `@earendil-works/pi-coding-agent@0.81.1` ships an npm-shrinkwrap that pins a blocked `cross-spawn@7.0.6`, which `overrides` cannot change. It is vendored as `apps/api/agent/vendor/earendil-works-pi-coding-agent-0.81.1.tgz` with only the shrinkwrap edited to `cross-spawn@7.1.2`. The agent Dockerfile copies `vendor/`.
+- `@earendil-works/pi-coding-agent` is not a dependency. The runtime only imports `pi-ai` and `pi-agent-core`. Version 0.81.1 of pi-coding-agent shrinkwraps a `cross-spawn@7.0.6` that the package firewall blocks, so do not add it back at a 0.x version.
 - `apps/web/vite.config.ts` sets `server.allowedHosts: true` so the Replit preview proxy works.
 - Upstream agent tests have pre-existing failures: 10 of 17 test files fail and `tsc` reports errors in `tests/`. These come from the tests being out of sync with the source, not from the setup.

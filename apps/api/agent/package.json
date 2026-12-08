@@ -22,7 +22,6 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "0.81.1",
     "@earendil-works/pi-ai": "0.81.1",
-    "@earendil-works/pi-coding-agent": "file:vendor/earendil-works-pi-coding-agent-0.81.1.tgz",
     "ajv": "^8.17.1",
     "openai": "6.26.0",
     "undici": "6.27.0"
