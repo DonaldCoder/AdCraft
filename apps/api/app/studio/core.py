@@ -26,8 +26,13 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "OWNER": frozenset({"read", "write", "prompt_review", "gate_approve", "lock", "admin"}),
     "EDITOR": frozenset({"read", "write", "prompt_review"}),
     "REVIEWER": frozenset({"read", "prompt_review", "gate_approve"}),
+    "VIEWER": frozenset({"read"}),
     "SYSTEM": frozenset({"read", "write", "policy_review", "orchestrate"}),
 }
+
+
+def capabilities_for(role: str) -> list[str]:
+    return sorted(PERMISSIONS.get(role, frozenset()))
 
 
 @dataclass(frozen=True)
@@ -52,6 +57,28 @@ def issue_token(s: Session, user_id: str) -> str:
     now = d.now_iso()
     s.add(StudioApiToken(id=d.new_id(), user_id=user_id, token_hash=hash_token(token), created_at=now, updated_at=now))
     return token
+
+
+def revoke_user_tokens(s: Session, user_id: str) -> int:
+    now = d.now_iso()
+    rows = s.scalars(select(StudioApiToken).where(StudioApiToken.user_id == user_id, StudioApiToken.revoked_at.is_(None))).all()
+    for row in rows:
+        row.revoked_at = now
+        row.updated_at = now
+    return len(rows)
+
+
+def revoke_current_token(s: Session, bearer: str | None) -> bool:
+    if not bearer or not bearer.lower().startswith("bearer "):
+        return False
+    row = s.scalar(select(StudioApiToken).where(
+        StudioApiToken.token_hash == hash_token(bearer[7:].strip()), StudioApiToken.revoked_at.is_(None)))
+    if row is None:
+        return False
+    now = d.now_iso()
+    row.revoked_at = now
+    row.updated_at = now
+    return True
 
 
 def user_id_from_token(s: Session, bearer: str | None) -> str:

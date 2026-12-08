@@ -10,7 +10,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-ROLES = ("OWNER", "EDITOR", "REVIEWER", "SYSTEM")
+ROLES = ("OWNER", "EDITOR", "REVIEWER", "VIEWER", "SYSTEM")
+HUMAN_ROLES = ("OWNER", "EDITOR", "REVIEWER", "VIEWER")
+MEMBER_STATUSES = ("ACTIVE", "DISABLED")
 
 ASSET_TYPES = (
     "PERSONA_MASTER",

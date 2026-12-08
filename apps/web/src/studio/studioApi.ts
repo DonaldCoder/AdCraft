@@ -64,9 +64,29 @@ export type GenerationJob = {
 export type Budget = { limit_fen: number; settled_fen: number; reserved_fen: number; remaining_fen: number; currency: string };
 export type Capability = { code: string; kind: string; provider_id: string; model_id: string; price_unit: string; price_fen: number | null; enabled: boolean };
 
+export type StudioMe = {
+  user_id: string; email: string | null; display_name: string | null;
+  workspace_id: string; workspace_name: string | null; workspace_slug: string | null;
+  role: string; capabilities: string[];
+  workspaces: Array<{ workspace_id: string; name: string; slug: string; role: string }>;
+};
+export type StudioRoleInfo = { role: string; capabilities: string[]; description: string };
+export type StudioMemberRow = { user_id: string; email: string; display_name: string; kind: string; role: string; status: string };
+
 export const studioApi = {
   bootstrap: (body: { workspace_name: string; slug: string; email: string; display_name: string }) =>
     studioFetch<{ workspace_id: string; user_id: string; token: string; role: string }>("/bootstrap", { method: "POST", body: JSON.stringify(body) }),
+  me: () => studioFetch<StudioMe>("/me"),
+  roles: () => studioFetch<StudioRoleInfo[]>("/roles"),
+  members: () => studioFetch<StudioMemberRow[]>("/members"),
+  addMember: (body: { email: string; display_name: string; role: string }) =>
+    studioFetch<{ user_id: string; role: string; token: string }>("/members", { method: "POST", body: JSON.stringify(body) }),
+  updateMember: (userId: string, body: { role?: string; status?: string }) =>
+    studioFetch<StudioMemberRow>(`/members/${userId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  removeMember: (userId: string) => studioFetch<{ user_id: string; removed: boolean }>(`/members/${userId}`, { method: "DELETE" }),
+  rotateMemberToken: (userId: string) =>
+    studioFetch<{ user_id: string; token: string; revoked_count: number }>(`/members/${userId}/rotate-token`, { method: "POST" }),
+  logout: () => studioFetch<{ revoked: boolean }>("/tokens/current", { method: "DELETE" }),
   budget: (campaignId: string) => studioFetch<Budget>(`/campaigns/${campaignId}/budget`),
   capabilities: () => studioFetch<Capability[]>("/capabilities"),
   generationJobs: (campaignId: string) => studioFetch<GenerationJob[]>(`/campaigns/${campaignId}/generation-jobs`),
