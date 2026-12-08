@@ -102,6 +102,8 @@ const preSubmissionFailureCodes = new Set([
   "agent_required_skill_missing",
   "agent_skill_context_budget_exceeded",
 ]);
+const CONTRACT_MISMATCH_HINT =
+  "The backend and Agent runtime disagree on the contract digest. Run `npm run generate:manifest` in apps/api/agent, then restart both the Agent runtime and the backend.";
 const structuredFailureCodes = new Set([
   "agent_contract_validation_failed",
   "agent_structured_output_invalid",
@@ -240,8 +242,26 @@ async function handleRun(
     json(response, 409, { code: "agent_run_conflict" });
     return;
   }
-  if (request.contract_digest !== loadRuntimeManifest().contract_digest) {
-    json(response, 409, { code: "agent_contract_mismatch" });
+  const expectedContractDigest = loadRuntimeManifest().contract_digest;
+  if (request.contract_digest !== expectedContractDigest) {
+    const mismatch = {
+      code: "agent_contract_mismatch",
+      expected_contract_digest: expectedContractDigest,
+      received_contract_digest: request.contract_digest,
+      hint: CONTRACT_MISMATCH_HINT,
+    };
+    console.warn(
+      JSON.stringify({
+        event: "agent_contract_mismatch",
+        run_id: request.run_id,
+        agent_name: request.agent_name,
+        operation: request.operation,
+        expected_contract_digest: mismatch.expected_contract_digest,
+        received_contract_digest: mismatch.received_contract_digest,
+        hint: mismatch.hint,
+      }),
+    );
+    json(response, 409, mismatch);
     return;
   }
   if (activeRuns.size >= maxConcurrentRuns) {

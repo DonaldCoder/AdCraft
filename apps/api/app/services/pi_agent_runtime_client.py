@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import logging
+import re
 from typing import Any, Callable
 
 import httpx
@@ -20,6 +22,13 @@ from app.services.v2_agent_runtime_manifest import V2AgentRuntimeManifestService
 
 
 _TERMINAL_EVENTS = {"run_completed", "run_failed", "run_cancelled"}
+_DIGEST_PATTERN = re.compile(r"[a-f0-9]{64}")
+CONTRACT_MISMATCH_HINT = (
+    "Run `npm run generate:manifest` in apps/api/agent, then restart the Agent "
+    "runtime and the backend."
+)
+
+logger = logging.getLogger(__name__)
 
 
 class PiAgentRuntimeError(RuntimeError):
@@ -190,6 +199,30 @@ class PiAgentRuntimeClient:
                 http_status=error.response.status_code,
                 response_code=response_code,
             )
+            if error.response.status_code == 409 and response_code == "agent_contract_mismatch":
+                mismatch = _contract_mismatch_details(runtime_error_body)
+                logger.error(
+                    "Agent runtime rejected run %s: contract digest mismatch "
+                    "(agent runtime expects %s, backend sent %s). %s",
+                    request.run_id,
+                    mismatch["expected_contract_digest"],
+                    mismatch["received_contract_digest"],
+                    CONTRACT_MISMATCH_HINT,
+                )
+                raise PiAgentRuntimeError(
+                    "agent_protocol_mismatch",
+                    "Agent runtime contract digest does not match the backend. "
+                    + CONTRACT_MISMATCH_HINT,
+                    retryable=False,
+                    details={
+                        **details,
+                        **mismatch,
+                        "failure_boundary": "runtime_contract",
+                        "hint": CONTRACT_MISMATCH_HINT,
+                        "retryable": False,
+                        "terminal_code": "agent_protocol_mismatch",
+                    },
+                ) from error
             if error.response.status_code == 422 and response_code in {
                 "agent_run_budget_exceeded",
                 "agent_deadline_exceeded",
@@ -313,6 +346,22 @@ def _runtime_unavailable_details(
     if response_code is not None:
         details["response_code"] = response_code
     return details
+
+
+def _contract_mismatch_details(body: bytes | None) -> dict[str, str | None]:
+    """Extract only well-formed digests from a contract-mismatch response."""
+
+    payload: Any = None
+    if body is not None:
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            payload = None
+    result: dict[str, str | None] = {}
+    for key in ("expected_contract_digest", "received_contract_digest"):
+        value = payload.get(key) if isinstance(payload, dict) else None
+        result[key] = value if isinstance(value, str) and _DIGEST_PATTERN.fullmatch(value) else None
+    return result
 
 
 def _safe_runtime_response_code(

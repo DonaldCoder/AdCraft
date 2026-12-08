@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { loadRuntimeManifest } from "../src/manifest.js";
 import { createAgentRuntimeServer } from "../src/server.js";
@@ -103,6 +103,7 @@ describe("agent runtime server", () => {
   });
 
   it("rejects requests pinned to a different contract digest", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const baseUrl = await start();
     const response = await fetch(`${baseUrl}/internal/v1/agent-runs`, {
       method: "POST",
@@ -114,7 +115,22 @@ describe("agent runtime server", () => {
     });
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ code: "agent_contract_mismatch" });
+    const expected = loadRuntimeManifest().contract_digest;
+    expect(await response.json()).toEqual({
+      code: "agent_contract_mismatch",
+      expected_contract_digest: expected,
+      received_contract_digest: "0".repeat(64),
+      hint: expect.stringContaining("npm run generate:manifest"),
+    });
+    const logged = warn.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .find((entry) => entry.event === "agent_contract_mismatch");
+    expect(logged).toMatchObject({
+      run_id: request.run_id,
+      expected_contract_digest: expected,
+      received_contract_digest: "0".repeat(64),
+    });
+    warn.mockRestore();
   });
 
   it("cancels a running request without emitting two terminal events", async () => {
