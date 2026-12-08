@@ -120,6 +120,7 @@ class ProjectV2(BaseModel):
     created_at: str = Field(min_length=1)
     updated_at: str = Field(min_length=1)
     deleted_at: str | None = None
+    my_role: Literal["owner", "editor", "viewer"] | None = None
 
 
 class ProjectV2Summary(BaseModel):
@@ -141,6 +142,7 @@ class ProjectV2Summary(BaseModel):
     project_version: int = Field(ge=1)
     mode: Literal["creation", "brand"] = "creation"
     updated_at: str = Field(min_length=1)
+    my_role: Literal["owner", "editor", "viewer"] | None = None
 
 
 class ProjectV2ListResponse(BaseModel):

@@ -126,6 +126,7 @@ export interface ProjectV2Summary {
   project_version: number;
   mode?: "creation" | "brand";
   updated_at: string;
+  my_role?: "owner" | "editor" | "viewer" | null;
 }
 
 export interface ProjectV2 extends ProjectV2Summary {

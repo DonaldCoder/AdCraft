@@ -13,6 +13,7 @@ dependencies = [
     "openai>=2.38.0",
     "pillow>=11",
     "pydantic>=2.13.4",
+    "pyjwt[crypto]>=2.15.1",
     "python-dotenv>=1.2.2",
     "python-multipart>=0.0.30",
     "sqlalchemy>=2.0,<3",

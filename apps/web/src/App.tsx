@@ -3,6 +3,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import type { AppNavigateOptions, RouteName } from "./types";
 import { LocaleProvider } from "./i18n/locale.tsx";
+import { ClerkAuthProvider } from "./auth/ClerkAuthProvider";
 
 const LightweightShell = lazy(() => import("./components/Layout").then((module) => ({ default: module.LayoutRoute })));
 const HomePage = lazy(() => import("./pages/HomePage").then((module) => ({ default: module.HomePage })));
@@ -18,6 +19,8 @@ const ModeIconLabPrototypePage = lazy(() => import("./pages/ModeIconLabPrototype
 const BrandDevPage = lazy(() => import("./pages/BrandDevPage").then((module) => ({ default: module.BrandDevPage })));
 const StudioRoutes = lazy(() => import("./studio/StudioPages").then((m) => ({ default: m.StudioRoutes })));
 const WorkspaceRoute = lazy(() => import("./app/WorkspaceRoute").then((module) => ({ default: module.WorkspaceRoute })));
+const SignInPage = lazy(() => import("./pages/AuthPages").then((module) => ({ default: module.SignInPage })));
+const SignUpPage = lazy(() => import("./pages/AuthPages").then((module) => ({ default: module.SignUpPage })));
 
 function routePath(route: RouteName, projectId?: string | null) {
   if (route === "home") return "/";
@@ -48,6 +51,8 @@ function AppRoutes() {
   return (
     <Suspense fallback={<RouteFallback />}>
       <Routes>
+        <Route path="/sign-in/*" element={<SignInPage />} />
+        <Route path="/sign-up/*" element={<SignUpPage />} />
         <Route path="/design-lab/home-typography" element={<HomeTypographyLabPage />} />
         <Route path="/design-lab/mode-launcher" element={<Navigate to="/projects/new" replace />} />
         <Route path="/design-lab/mode-icons" element={<ModeIconLabPrototypePage />} />
@@ -80,7 +85,9 @@ export default function App() {
   return (
     <LocaleProvider>
       <BrowserRouter>
-        <AppRoutes />
+        <ClerkAuthProvider>
+          <AppRoutes />
+        </ClerkAuthProvider>
       </BrowserRouter>
     </LocaleProvider>
   );

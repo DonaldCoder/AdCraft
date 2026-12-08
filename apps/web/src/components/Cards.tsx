@@ -8,16 +8,20 @@ export const ProjectCard = memo(function ProjectCard({
   projectId,
   name,
   modeBadge,
+  roleBadge,
   time,
   favorite,
   cover,
   coverPriority = 1,
   workflowId,
+  canEdit = true,
+  canDelete = true,
   onOpen,
   onTrash,
   onToggleFavorite,
   onRename,
   onChangeCover,
+  onManagePermissions,
   selectionMode = false,
   selected = false,
   selectionDisabled = false,
@@ -27,16 +31,20 @@ export const ProjectCard = memo(function ProjectCard({
   projectId: string;
   name: string;
   modeBadge?: string;
+  roleBadge?: string;
   time: string;
   favorite: boolean;
   cover?: V2ProjectCover | null;
   coverPriority?: number;
   workflowId?: string;
+  canEdit?: boolean;
+  canDelete?: boolean;
   onOpen: (projectId: string) => void;
   onTrash?: () => void;
   onToggleFavorite?: () => void;
   onRename?: (trigger: HTMLButtonElement) => void;
   onChangeCover?: () => void;
+  onManagePermissions?: () => void;
   selectionMode?: boolean;
   selected?: boolean;
   selectionDisabled?: boolean;
@@ -94,6 +102,7 @@ export const ProjectCard = memo(function ProjectCard({
           <h3>
             {name}
             {modeBadge ? <span className="project-card-mode-badge">{modeBadge}</span> : null}
+            {roleBadge ? <span className="project-card-mode-badge">{roleBadge}</span> : null}
           </h3>
           <p>{time}</p>
         </div>
@@ -124,51 +133,78 @@ export const ProjectCard = memo(function ProjectCard({
           <ChevronDownIcon />
         </button>
         <div className="project-action-list" role="menu" aria-label={`${name} actions`} aria-hidden={!actionsOpen}>
-          <button
-            className="project-menu-btn project-rename-btn"
-            type="button"
-            role="menuitem"
-            tabIndex={actionsOpen ? 0 : -1}
-            aria-label={`Rename ${name}`}
-            title="Rename project"
-            onClick={(event) => {
-              event.stopPropagation();
-              setActionsOpen(false);
-              onRename?.(actionTriggerRef.current ?? event.currentTarget);
-            }}
-          >
-            <EditIcon />
-          </button>
-          <button
-            className="project-menu-btn project-cover-btn"
-            type="button"
-            role="menuitem"
-            tabIndex={actionsOpen ? 0 : -1}
-            aria-label={`Change cover for ${name}`}
-            title="Change cover"
-            onClick={(event) => {
-              event.stopPropagation();
-              setActionsOpen(false);
-              onChangeCover?.();
-            }}
-          >
-            <ImageIcon />
-          </button>
-          <button className="project-menu-btn project-trash-btn" type="button" role="menuitem" tabIndex={actionsOpen ? 0 : -1} aria-label={`Move ${name} to trash`} title="Move to trash" onClick={handleTrash}>
-            <TrashIcon />
-          </button>
-          <button
-            className={`project-menu-btn project-favorite-btn ${favorite ? "is-favorite" : ""}`}
-            type="button"
-            role="menuitem"
-            tabIndex={actionsOpen ? 0 : -1}
-            aria-label={favorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
-            aria-pressed={favorite}
-            title={favorite ? "Remove favorite" : "Add favorite"}
-            onClick={handleToggleFavorite}
-          >
-            <StarIcon />
-          </button>
+          {onManagePermissions ? (
+            <button
+              className="project-menu-btn project-permissions-btn"
+              type="button"
+              role="menuitem"
+              tabIndex={actionsOpen ? 0 : -1}
+              aria-label={`Manage permissions for ${name}`}
+              title="Object permissions (OBAC)"
+              onClick={(event) => {
+                event.stopPropagation();
+                setActionsOpen(false);
+                onManagePermissions();
+              }}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+            </button>
+          ) : null}
+          {canEdit ? (
+            <button
+              className="project-menu-btn project-rename-btn"
+              type="button"
+              role="menuitem"
+              tabIndex={actionsOpen ? 0 : -1}
+              aria-label={`Rename ${name}`}
+              title="Rename project"
+              onClick={(event) => {
+                event.stopPropagation();
+                setActionsOpen(false);
+                onRename?.(actionTriggerRef.current ?? event.currentTarget);
+              }}
+            >
+              <EditIcon />
+            </button>
+          ) : null}
+          {canEdit ? (
+            <button
+              className="project-menu-btn project-cover-btn"
+              type="button"
+              role="menuitem"
+              tabIndex={actionsOpen ? 0 : -1}
+              aria-label={`Change cover for ${name}`}
+              title="Change cover"
+              onClick={(event) => {
+                event.stopPropagation();
+                setActionsOpen(false);
+                onChangeCover?.();
+              }}
+            >
+              <ImageIcon />
+            </button>
+          ) : null}
+          {canDelete ? (
+            <button className="project-menu-btn project-trash-btn" type="button" role="menuitem" tabIndex={actionsOpen ? 0 : -1} aria-label={`Move ${name} to trash`} title="Move to trash" onClick={handleTrash}>
+              <TrashIcon />
+            </button>
+          ) : null}
+          {canEdit ? (
+            <button
+              className={`project-menu-btn project-favorite-btn ${favorite ? "is-favorite" : ""}`}
+              type="button"
+              role="menuitem"
+              tabIndex={actionsOpen ? 0 : -1}
+              aria-label={favorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
+              aria-pressed={favorite}
+              title={favorite ? "Remove favorite" : "Add favorite"}
+              onClick={handleToggleFavorite}
+            >
+              <StarIcon />
+            </button>
+          ) : null}
         </div>
       </div> : null}
     </article>

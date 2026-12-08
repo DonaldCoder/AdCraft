@@ -2838,3 +2838,64 @@ class AgentCanvasEditingDefaultExportRow(Base):
     error_code: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class ObacUserRow(Base):
+    """Local user profile mirror provisioned JIT from verified Clerk sessions."""
+
+    __tablename__ = "obac_users"
+    __table_args__ = (
+        Index("ix_obac_users_email", "email"),
+    )
+
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    display_name: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class ObacObjectAclRow(Base):
+    """Object-Based Access Control (OBAC) entry granting a role on one object."""
+
+    __tablename__ = "obac_object_acl"
+    __table_args__ = (
+        CheckConstraint(
+            "object_type IN ('project', 'asset')",
+            name="ck_obac_object_acl_object_type",
+        ),
+        CheckConstraint(
+            "role IN ('owner', 'editor', 'viewer')",
+            name="ck_obac_object_acl_role",
+        ),
+        CheckConstraint(
+            "subject_user_id IS NOT NULL OR subject_email IS NOT NULL",
+            name="ck_obac_object_acl_subject_present",
+        ),
+        UniqueConstraint(
+            "object_type",
+            "object_id",
+            "subject_user_id",
+            name="uq_obac_acl_object_user",
+        ),
+        UniqueConstraint(
+            "object_type",
+            "object_id",
+            "subject_email",
+            name="uq_obac_acl_object_email",
+        ),
+        Index("ix_obac_acl_object", "object_type", "object_id"),
+        Index("ix_obac_acl_subject_user", "subject_user_id", "object_type"),
+        Index("ix_obac_acl_subject_email", "subject_email", "object_type"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    object_type: Mapped[str] = mapped_column(Text, nullable=False)
+    object_id: Mapped[str] = mapped_column(Text, nullable=False)
+    subject_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subject_email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    granted_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)

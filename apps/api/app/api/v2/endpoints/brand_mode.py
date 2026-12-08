@@ -44,8 +44,9 @@ from app.persistence.brand_continuation_repository import BrandContinuationRepos
 from app.services.brand_question_state import BrandQuestionState
 from app.services.brand_decision_document import BrandDecisionDocumentService
 from app.services.v2_structured_generation_runtime import StructuredGenerationRuntimeError
+from app.auth.obac import enforce_v2_obac_guard
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(enforce_v2_obac_guard)])
 
 
 def _brand_database() -> Iterator[V2Database]:

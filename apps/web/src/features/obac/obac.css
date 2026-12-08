@@ -1,0 +1,443 @@
+/* Auth pages & OBAC modal styling */
+
+.cl-formFieldInput::placeholder {
+  color: #7d879c;
+  opacity: 1;
+}
+
+.auth-page-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at 20% 10%, rgba(124, 155, 255, 0.12), transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(139, 92, 246, 0.1), transparent 45%),
+    #07090e;
+  color: #f4f6fa;
+  padding: 24px;
+}
+
+.auth-page-header {
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto 24px;
+}
+
+.auth-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #b5bfd4;
+  text-decoration: none;
+  font-size: 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.auth-back-link:hover {
+  color: #f4f6fa;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.auth-page-card-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 48px;
+}
+
+.auth-unavailable-card {
+  max-width: 420px;
+  padding: 28px;
+  border-radius: 16px;
+  background: #10131b;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: center;
+}
+
+.obac-auth-gate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 20px;
+}
+
+.obac-auth-gate-card {
+  max-width: 460px;
+  width: 100%;
+  padding: 32px 28px;
+  border-radius: 20px;
+  background: rgba(16, 19, 27, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(18px);
+  text-align: center;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+
+.obac-auth-gate-logo {
+  margin: 0 auto 16px;
+  display: block;
+}
+
+.obac-auth-gate-card h2 {
+  margin: 0 0 10px;
+  font-size: 20px;
+  font-weight: 700;
+  color: #f4f6fa;
+}
+
+.obac-auth-gate-card p {
+  margin: 0 0 24px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #9da7bc;
+}
+
+.obac-auth-gate-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.obac-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(4, 6, 12, 0.72);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.obac-modal {
+  width: 100%;
+  max-width: 560px;
+  background: #10131b;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  padding: 24px;
+  color: #f4f6fa;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.obac-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.obac-modal-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.obac-modal-subtitle {
+  margin: 6px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #9da7bc;
+}
+
+.obac-modal-close {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #b5bfd4;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.obac-modal-close:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.obac-invite-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.obac-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  background: #161b26;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: #f4f6fa;
+  font-size: 13px;
+}
+
+.obac-input:focus {
+  outline: none;
+  border-color: #7c9bff;
+}
+
+.obac-select {
+  background: #161b26;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 9px 10px;
+  color: #f4f6fa;
+  font-size: 13px;
+}
+
+.obac-select--compact {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.obac-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: none;
+  background: #7c9bff;
+  color: #0a0d14;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.obac-primary-btn:hover:not(:disabled) {
+  background: #96b0ff;
+}
+
+.obac-primary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.obac-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e4e9f5;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.obac-secondary-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.obac-readonly-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #9da7bc;
+  font-size: 13px;
+}
+
+.obac-alert {
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.obac-alert--error {
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+.obac-alert--success {
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+
+.obac-entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.obac-empty {
+  padding: 20px 12px;
+  text-align: center;
+  color: #9da7bc;
+  font-size: 13px;
+}
+
+.obac-entry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.obac-entry-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.obac-entry-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: rgba(124, 155, 255, 0.2);
+  color: #c5d5ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.obac-entry-meta {
+  min-width: 0;
+}
+
+.obac-entry-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f4f6fa;
+}
+
+.obac-entry-email {
+  font-size: 12px;
+  color: #8f9ab0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.obac-pending-badge {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.14);
+  color: #fcd34d;
+  font-weight: 500;
+}
+
+.obac-entry-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.obac-revoke-btn {
+  background: transparent;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.obac-revoke-btn:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.14);
+}
+
+.obac-revoke-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.obac-role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.obac-role-pill--owner {
+  background: rgba(124, 155, 255, 0.2);
+  color: #b7ccff;
+}
+
+.obac-role-pill--editor {
+  background: rgba(52, 211, 153, 0.18);
+  color: #6ee7b7;
+}
+
+.obac-role-pill--viewer {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+.obac-role-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: #8f9ab0;
+}
+
+.account-menu-user {
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 4px;
+}
+
+.account-menu-user-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f4f6fa;
+}
+
+.account-menu-user-email {
+  font-size: 11px;
+  color: #9da7bc;
+  word-break: break-all;
+}
+
+.topbar-signin-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: #7c9bff;
+  color: #0a0d14;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+
+.topbar-signin-btn:hover {
+  background: #96b0ff;
+}

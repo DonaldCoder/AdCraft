@@ -7,12 +7,14 @@ from app.api.v2.endpoints import (
     health,
     media_toolchain,
     model_calls,
+    obac,
     provider_callbacks,
 )
 
 
 api_router = APIRouter(dependencies=[Depends(require_v2_persistence)])
 api_router.include_router(health.router)
+api_router.include_router(obac.router)
 api_router.include_router(agent_canvas.router)
 api_router.include_router(brand_mode.router)
 api_router.include_router(media_toolchain.router)

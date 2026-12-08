@@ -16,6 +16,8 @@ import { useOptionalApp } from "../AppContextValue";
 import { useTranslation } from "../i18n/useTranslation";
 import { LanguageSwitcher } from "./LanguageSwitcher.tsx";
 import { useLocale, localeText } from "../i18n/locale.tsx";
+import { useAppAuth } from "../auth/ClerkAuthProvider";
+import "../features/obac/obac.css";
 
 const navItems: Array<{ route: Exclude<RouteName, "api-space">; label: string; icon: ReactNode }> = [
   { route: "home", label: "Home", icon: <HomeIcon /> },
@@ -36,6 +38,7 @@ export function Layout({ children, workflowControls }: LayoutProps) {
   const [authoringConflict, setAuthoringConflict] = useState<V2AuthoringConflict | null>(() => v2AuthoringConflictStore.current());
   const [resolvingConflict, setResolvingConflict] = useState(false);
   const { apiOnline, apiMessage, apiConfig, storageWarning } = useHealth();
+  const auth = useAppAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const isWorkflowRoute = useMatch("/workflow/*") !== null;
@@ -95,8 +98,12 @@ export function Layout({ children, workflowControls }: LayoutProps) {
     setAccountOpen(false);
   }
 
-  function signOutDemo() {
+  function signOutAccount() {
     setAccountOpen(false);
+    if (auth.enabled && auth.isSignedIn) {
+      void auth.signOut();
+      return;
+    }
     navigate("/");
   }
 
@@ -140,20 +147,36 @@ export function Layout({ children, workflowControls }: LayoutProps) {
                   <TutorialIcon />
                   <span>{labels.tutorial}</span>
                 </Link>
-                <button
-                  className="avatar-btn"
-                  aria-label={labels.account.menu}
-                  aria-expanded={accountOpen}
-                  onClick={() => setAccountOpen((value) => !value)}
-                >
-                  A
-                </button>
-                <div className={`account-menu ${accountOpen ? "is-open" : ""}`}>
-                  <Link to="/projects" onClick={closeAccountMenu}>{labels.account.allProjects}</Link>
-                  <Link to="/assets" onClick={closeAccountMenu}>{labels.account.myAssets}</Link>
-                  <Link to="/api-space" onClick={closeAccountMenu}>{labels.account.apiSpace}</Link>
-                  <button type="button" onClick={signOutDemo}>{labels.account.signOut}</button>
-                </div>
+                {auth.enabled && auth.isLoaded && !auth.isSignedIn ? (
+                  <Link className="topbar-signin-btn" to="/sign-in" onClick={closeAccountMenu}>
+                    {locale === "zh-CN" ? "登录" : "Sign in"}
+                  </Link>
+                ) : (
+                  <>
+                    <button
+                      className="avatar-btn"
+                      aria-label={labels.account.menu}
+                      aria-expanded={accountOpen}
+                      onClick={() => setAccountOpen((value) => !value)}
+                    >
+                      {(auth.user?.displayName || auth.user?.email || "A").slice(0, 1).toUpperCase()}
+                    </button>
+                    <div className={`account-menu ${accountOpen ? "is-open" : ""}`}>
+                      {auth.user ? (
+                        <div className="account-menu-user">
+                          <div className="account-menu-user-name">{auth.user.displayName}</div>
+                          {auth.user.email ? (
+                            <div className="account-menu-user-email">{auth.user.email}</div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      <Link to="/projects" onClick={closeAccountMenu}>{labels.account.allProjects}</Link>
+                      <Link to="/assets" onClick={closeAccountMenu}>{labels.account.myAssets}</Link>
+                      <Link to="/api-space" onClick={closeAccountMenu}>{labels.account.apiSpace}</Link>
+                      <button type="button" onClick={signOutAccount}>{labels.account.signOut}</button>
+                    </div>
+                  </>
+                )}
               </>
             )}
           </div>

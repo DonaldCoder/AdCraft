@@ -459,11 +459,22 @@ from app.schemas.brand_professional_mode import BrandFormSubmitV1
 from app.services.brand_capability_invocation import BrandCapabilityInvocationService
 from app.services.pi_agent_runtime_client import PiAgentRuntimeClient
 from app.services.v2_provider_executor import V2ProviderExecutor
+from app.auth.clerk import AuthenticatedUser
+from app.auth.obac import (
+    ObacService,
+    enforce_v2_obac_guard,
+    get_obac_service,
+    require_current_user,
+    role_satisfies,
+)
 
 
 _BRAND_LOCKED_ELEMENT_ROLES = frozenset({"script", "storyboard_sequence", "storyboard_video"})
 
-router = APIRouter(tags=["v2-agent-canvas"])
+router = APIRouter(
+    tags=["v2-agent-canvas"],
+    dependencies=[Depends(enforce_v2_obac_guard)],
+)
 logger = logging.getLogger(__name__)
 
 
@@ -2175,6 +2186,8 @@ def create_project(
     request: ProjectCreateRequestV2,
     response: Response,
     runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    obac: Annotated[ObacService, Depends(get_obac_service)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ProjectCreateResponseV2:
     if not idempotency_key:
@@ -2190,6 +2203,7 @@ def create_project(
         }:
             raise _http_error(error.code, 422, str(error)) from error
         raise _persistence_http_error(error) from error
+    obac.grant_owner_if_unowned("project", created.project_id, current_user)
     response.headers["ETag"] = workflow_etag(created.workflow_id, created.revision)
     return created
 
@@ -2197,6 +2211,8 @@ def create_project(
 @router.get("/projects", response_model=ProjectV2ListResponse)
 def list_projects(
     runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    obac: Annotated[ObacService, Depends(get_obac_service)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
     response: Response,
     project_status: Annotated[
         Literal["active", "archived", "trashed"], Query(alias="status")
@@ -2213,7 +2229,19 @@ def list_projects(
         )
     except V2PersistenceError as error:
         raise _persistence_http_error(error) from error
-    etag = f'"projects-{sha256(listing.model_dump_json().encode()).hexdigest()}"'
+    roles = obac.resolve_roles_for_objects(
+        "project",
+        [item.project_id for item in listing.items],
+        current_user,
+    )
+    visible_items = tuple(
+        item.model_copy(update={"my_role": roles.get(item.project_id)})
+        for item in listing.items
+        if role_satisfies(roles.get(item.project_id), "viewer")
+    )
+    listing = listing.model_copy(update={"items": visible_items})
+    etag_payload = f"{current_user.user_id}:{listing.model_dump_json()}".encode()
+    etag = f'"projects-{sha256(etag_payload).hexdigest()}"'
     cache_control = "private, max-age=10, stale-while-revalidate=30"
     if if_none_match and if_none_match.strip() == etag:
         return Response(
@@ -2233,11 +2261,15 @@ def get_project(
     project_id: str,
     response: Response,
     runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    obac: Annotated[ObacService, Depends(get_obac_service)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
 ) -> ProjectV2:
     try:
         project = runtime.projects.get_project(project_id)
     except V2PersistenceError as error:
         raise _persistence_http_error(error) from error
+    my_role = obac.get_user_role("project", project_id, current_user)
+    project = project.model_copy(update={"my_role": my_role})
     response.headers["ETag"] = project_etag(project_id, project.project_version)
     return project
 
@@ -2286,6 +2318,7 @@ def trash_project(
 def permanently_delete_project(
     project_id: str,
     runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    obac: Annotated[ObacService, Depends(get_obac_service)],
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> None:
     try:
@@ -2295,6 +2328,7 @@ def permanently_delete_project(
         )
     except V2PersistenceError as error:
         raise _persistence_http_error(error) from error
+    obac.delete_object_acl("project", project_id)
 
 
 @router.post("/projects/{project_id}/restore", response_model=ProjectV2)
@@ -3037,9 +3071,18 @@ def list_recommended_assets(
 @router.get("/assets/mine", response_model=ImageLibraryListResponseV2)
 def list_my_assets(
     runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    obac: Annotated[ObacService, Depends(get_obac_service)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
     category: Annotated[str | None, Query()] = None,
 ) -> ImageLibraryListResponseV2:
-    return _image_library_response(runtime.assets.list_images(scope="my", category=category))
+    items = runtime.assets.list_images(scope="my", category=category)
+    roles = obac.resolve_roles_for_objects(
+        "asset",
+        [item.asset_id for item in items],
+        current_user,
+    )
+    visible = [item for item in items if role_satisfies(roles.get(item.asset_id), "viewer")]
+    return _image_library_response(visible)
 
 
 @router.get("/assets/{asset_id}/preview")
@@ -3104,12 +3147,14 @@ def save_asset_to_library(
     asset_id: str,
     request: SaveImageToLibraryRequestV2,
     runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    obac: Annotated[ObacService, Depends(get_obac_service)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> AssetLibraryEntityDetailV2:
     if not idempotency_key:
         raise _http_error("idempotency_key_required", 422, "Idempotency-Key is required.")
     try:
-        return runtime.assets.save_image_to_library(
+        saved = runtime.assets.save_image_to_library(
             asset_id,
             category=request.category,
             display_name=request.display_name,
@@ -3117,17 +3162,22 @@ def save_asset_to_library(
         )
     except V2PersistenceError as error:
         raise _persistence_http_error(error) from error
+    obac.grant_owner_if_unowned("asset", asset_id, current_user)
+    obac.grant_owner_if_unowned("asset", saved.entity_id, current_user)
+    return saved
 
 
 @router.delete("/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_asset(
     asset_id: str,
     runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    obac: Annotated[ObacService, Depends(get_obac_service)],
 ) -> None:
     try:
         runtime.assets.delete_asset(asset_id)
     except V2PersistenceError as error:
         raise _persistence_http_error(error) from error
+    obac.delete_object_acl("asset", asset_id)
 
 
 @router.get(

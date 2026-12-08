@@ -20,6 +20,7 @@ export type ProjectListItem = {
   updatedAt: string;
   favorite: boolean;
   mode?: "creation" | "brand";
+  myRole?: "owner" | "editor" | "viewer" | null;
   workflowId: string;
   coverAssetId: string | null;
   coverVersionId?: string | null;
@@ -35,6 +36,7 @@ type ProjectListProps = {
   onToggleFavorite: (project: ProjectListItem) => void;
   onRenameProject: (project: ProjectListItem, trigger: HTMLButtonElement) => void;
   onChangeCoverProject?: (project: ProjectListItem) => void;
+  onManagePermissions?: (project: ProjectListItem) => void;
   selectionMode?: boolean;
   selectedProjectIds?: ReadonlySet<string>;
   selectionDisabled?: boolean;
@@ -57,6 +59,7 @@ export function ProjectList({
   onToggleFavorite,
   onRenameProject,
   onChangeCoverProject,
+  onManagePermissions,
   selectionMode = false,
   selectedProjectIds,
   selectionDisabled = false,
@@ -152,13 +155,14 @@ export function ProjectList({
         onToggleFavorite={onToggleFavorite}
         onRenameProject={onRenameProject}
         onChangeCoverProject={onChangeCoverProject}
+        onManagePermissions={onManagePermissions}
         selectionMode={selectionMode}
         selected={selectedProjectIds?.has(project.projectId) ?? false}
         selectionDisabled={selectionDisabled}
         onToggleSelect={onToggleSelect ? () => onToggleSelect(project.projectId) : undefined}
       />
     );
-  }, [columnCount, firstVisibleRow, hasLeading, lastVisibleRow, leading, onChangeCoverProject, onOpenProject, onRenameProject, onToggleFavorite, onToggleSelect, onTrashProject, projects, selectedProjectIds, selectionDisabled, selectionMode]);
+  }, [columnCount, firstVisibleRow, hasLeading, lastVisibleRow, leading, onChangeCoverProject, onManagePermissions, onOpenProject, onRenameProject, onToggleFavorite, onToggleSelect, onTrashProject, projects, selectedProjectIds, selectionDisabled, selectionMode]);
 
   return (
     <div
@@ -195,6 +199,7 @@ const ProjectListCard = memo(function ProjectListCard({
   onToggleFavorite,
   onRenameProject,
   onChangeCoverProject,
+  onManagePermissions,
   selectionMode,
   selected,
   selectionDisabled,
@@ -208,6 +213,7 @@ const ProjectListCard = memo(function ProjectListCard({
   onToggleFavorite: (project: ProjectListItem) => void;
   onRenameProject: (project: ProjectListItem, trigger: HTMLButtonElement) => void;
   onChangeCoverProject?: (project: ProjectListItem) => void;
+  onManagePermissions?: (project: ProjectListItem) => void;
   selectionMode: boolean;
   selected: boolean;
   selectionDisabled: boolean;
@@ -216,10 +222,18 @@ const ProjectListCard = memo(function ProjectListCard({
   const trashProject = useCallback(() => onTrashProject(project), [onTrashProject, project]);
   const toggleFavorite = useCallback(() => onToggleFavorite(project), [onToggleFavorite, project]);
   const renameProject = useCallback((trigger: HTMLButtonElement) => onRenameProject(project, trigger), [onRenameProject, project]);
+  const managePermissions = useCallback(() => onManagePermissions?.(project), [onManagePermissions, project]);
   const openProject = useCallback(() => {
     onOpenProject(project.projectId, project.workflowId);
   }, [onOpenProject, project.projectId, project.workflowId]);
   const cover = project.coverState === "ready" ? project.cover ?? null : null;
+  const roleBadge = project.myRole === "viewer"
+    ? "Viewer"
+    : project.myRole === "editor"
+      ? "Editor"
+      : undefined;
+  const canEdit = project.myRole !== "viewer";
+  const canDelete = !project.myRole || project.myRole === "owner";
 
   useEffect(() => {
     prefetchProjectCover(cover, coverPriority);
@@ -229,17 +243,21 @@ const ProjectListCard = memo(function ProjectListCard({
     <ProjectCard
       projectId={project.projectId}
       name={project.name}
-        modeBadge={modeBadge}
+      modeBadge={modeBadge}
+      roleBadge={roleBadge}
       time={project.time}
       favorite={project.favorite}
       cover={cover}
       coverPriority={coverPriority}
       workflowId={project.workflowId}
+      canEdit={canEdit}
+      canDelete={canDelete}
       onOpen={openProject}
       onTrash={trashProject}
       onToggleFavorite={toggleFavorite}
       onRename={renameProject}
       onChangeCover={onChangeCoverProject ? () => onChangeCoverProject(project) : undefined}
+      onManagePermissions={onManagePermissions ? managePermissions : undefined}
       selectionMode={selectionMode}
       selected={selected}
       selectionDisabled={selectionDisabled}

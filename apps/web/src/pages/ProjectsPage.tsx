@@ -13,8 +13,12 @@ import { resolveV2ProjectCoverSummary } from "../projects/v2ProjectCover.ts";
 import "./projects.css";
 import { v2Api, V2ApiError } from "../api/v2Client.ts";
 import { useLocale, localeText } from "../i18n/locale.tsx";
+import { useAppAuth } from "../auth/ClerkAuthProvider";
+import { AuthGateCard } from "../features/obac/AuthGateCard";
+import { ObjectPermissionsModal } from "../features/obac/ObjectPermissionsModal";
 
 export function ProjectsPage({ navigate }: { navigate: AppNavigate }) {
+  const auth = useAppAuth();
   const { locale } = useLocale();
   const labels = locale === "zh-CN" ? localeText.zh.projectsPage : localeText.en.projectsPage;
   const [tab, setTab] = useState<"all" | "favorite">("all");
@@ -28,6 +32,7 @@ export function ProjectsPage({ navigate }: { navigate: AppNavigate }) {
   const [batchAction, setBatchAction] = useState<"favorite" | "trash" | null>(null);
   const [renameTarget, setRenameTarget] = useState<ProjectListItem | null>(null);
   const [coverTarget, setCoverTarget] = useState<ProjectListItem | null>(null);
+  const [permissionsTarget, setPermissionsTarget] = useState<ProjectListItem | null>(null);
   const renameTriggerRef = useRef<HTMLButtonElement | null>(null);
   const {
     savedProjects,
@@ -69,6 +74,7 @@ export function ProjectsPage({ navigate }: { navigate: AppNavigate }) {
       updatedAt: project.updated_at,
       favorite: project.is_favorite,
       mode: project.mode,
+      myRole: project.my_role ?? null,
       workflowId: project.workflow_id,
       coverAssetId: project.cover_asset_id,
       coverVersionId: project.cover_version_id,
@@ -228,6 +234,15 @@ export function ProjectsPage({ navigate }: { navigate: AppNavigate }) {
     }
   }, [labels, moveProjectToTrash, savedProjects, selectedProjects, selectionBusy, toggleProjectFavorite]);
 
+  if (auth.enabled && auth.isLoaded && !auth.isSignedIn) {
+    return (
+      <section className="content-wrap projects-page">
+        <PageHeader title={labels.title} editorial />
+        <AuthGateCard />
+      </section>
+    );
+  }
+
   return (
     <section className="content-wrap projects-page">
       <PageHeader title={labels.title} editorial />
@@ -296,6 +311,7 @@ export function ProjectsPage({ navigate }: { navigate: AppNavigate }) {
         onToggleFavorite={toggleSavedProjectFavorite}
         onRenameProject={openRenameDialog}
         onChangeCoverProject={setCoverTarget}
+        onManagePermissions={setPermissionsTarget}
         selectionMode={selectionMode}
         selectedProjectIds={selectedProjectIds}
         selectionDisabled={selectionBusy}
@@ -315,6 +331,16 @@ export function ProjectsPage({ navigate }: { navigate: AppNavigate }) {
           project={coverTarget}
           onClose={() => setCoverTarget(null)}
           onUpdateCover={updateProjectCover}
+        />
+      ) : null}
+      {permissionsTarget ? (
+        <ObjectPermissionsModal
+          open
+          objectType="project"
+          objectId={permissionsTarget.projectId}
+          objectName={permissionsTarget.name}
+          onClose={() => setPermissionsTarget(null)}
+          onUpdated={() => void refreshProjects()}
         />
       ) : null}
     </section>

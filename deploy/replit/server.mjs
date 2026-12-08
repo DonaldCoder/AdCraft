@@ -15,6 +15,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import http from "node:http";
+import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -209,12 +210,25 @@ async function handleOwner(request, response, pathname) {
 
 // ---------- API proxy ----------
 
+function filterForwardedCookies(cookieHeader) {
+  if (!cookieHeader) return null;
+  const kept = cookieHeader
+    .split(";")
+    .map((part) => part.trim())
+    .filter((part) => part && !part.startsWith(`${OWNER_COOKIE}=`));
+  return kept.length ? kept.join("; ") : null;
+}
+
 function proxyHeaders(request, owner) {
   const headers = {};
   for (const [name, value] of Object.entries(request.headers)) {
     if (!HOP_BY_HOP.has(name) && !CLIENT_FORWARDING_HEADERS.has(name) && name !== "cookie") {
       headers[name] = value;
     }
+  }
+  const forwardedCookies = filterForwardedCookies(request.headers.cookie);
+  if (forwardedCookies) {
+    headers.cookie = forwardedCookies;
   }
   // uvicorn runs with --proxy-headers --forwarded-allow-ips 127.0.0.1, so this value
   // becomes request.client.host in the API.
@@ -223,6 +237,77 @@ function proxyHeaders(request, owner) {
   headers["x-real-ip"] = clientAddress;
   headers["x-forwarded-proto"] = "https";
   return headers;
+}
+
+// ---------- Clerk Frontend API proxy (production) ----------
+
+const CLERK_PROXY_PATH = "/api/__clerk";
+const CLERK_FAPI_HOST = "frontend-api.clerk.dev";
+
+function getClerkProxyHost(request) {
+  const forwarded = request.headers["x-forwarded-host"];
+  const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  const firstHop = raw?.split(",")[0]?.trim();
+  return firstHop || request.headers.host?.trim() || "";
+}
+
+function proxyClerk(request, response, url) {
+  const secretKey = process.env.CLERK_SECRET_KEY ?? "";
+  if (!secretKey) {
+    response.writeHead(404, { "Content-Type": "text/plain" });
+    return response.end("Clerk proxy not configured");
+  }
+  const protocol = String(request.headers["x-forwarded-proto"] ?? "https").split(",")[0].trim() || "https";
+  const host = getClerkProxyHost(request);
+  const targetPath = (url.pathname.slice(CLERK_PROXY_PATH.length) || "/") + url.search;
+  const headers = {};
+  for (const [name, value] of Object.entries(request.headers)) {
+    if (!HOP_BY_HOP.has(name) && name !== "host") {
+      headers[name] = value;
+    }
+  }
+  headers.host = CLERK_FAPI_HOST;
+  headers["clerk-proxy-url"] = `${protocol}://${host}${CLERK_PROXY_PATH}`;
+  headers["clerk-secret-key"] = secretKey;
+  const xff = request.headers["x-forwarded-for"];
+  const clientIp = (Array.isArray(xff) ? xff[0] : xff)?.split(",")[0]?.trim() || request.socket?.remoteAddress || "";
+  if (clientIp) headers["x-forwarded-for"] = clientIp;
+
+  const upstream = https.request(
+    { host: CLERK_FAPI_HOST, port: 443, method: request.method, path: targetPath, headers },
+    (upstreamResponse) => {
+      const resHeaders = {};
+      for (const [name, value] of Object.entries(upstreamResponse.headers)) {
+        if (!HOP_BY_HOP.has(name)) resHeaders[name] = value;
+      }
+      const statusCode = upstreamResponse.statusCode ?? 502;
+      const hasLength = resHeaders["content-length"] !== undefined;
+      const bodyless = request.method === "HEAD" || statusCode === 204 || statusCode === 304;
+      if (hasLength || bodyless) {
+        response.writeHead(statusCode, resHeaders);
+        upstreamResponse.pipe(response);
+        return;
+      }
+      // Buffer dynamic chunked responses so the deployment edge receives a Content-Length.
+      const chunks = [];
+      upstreamResponse.on("data", (chunk) => chunks.push(chunk));
+      upstreamResponse.on("end", () => {
+        const body = Buffer.concat(chunks);
+        delete resHeaders["transfer-encoding"];
+        resHeaders["content-length"] = String(body.length);
+        response.writeHead(statusCode, resHeaders);
+        response.end(body);
+      });
+    },
+  );
+  upstream.on("error", (error) => {
+    console.error(`[web] clerk proxy error ${request.method} ${url.pathname}: ${error.message}`);
+    if (!response.headersSent) {
+      response.writeHead(502, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: "Clerk proxy unavailable" }));
+    }
+  });
+  request.pipe(upstream);
 }
 
 function cacheControlFor(pathname, searchParams) {
@@ -344,6 +429,9 @@ const server = http.createServer(async (request, response) => {
   try {
     if (url.pathname === "/owner" || url.pathname.startsWith("/owner/")) {
       return await handleOwner(request, response, url.pathname);
+    }
+    if (url.pathname === CLERK_PROXY_PATH || url.pathname.startsWith(`${CLERK_PROXY_PATH}/`)) {
+      return proxyClerk(request, response, url);
     }
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/media/")) {
       return proxy(request, response, url);
