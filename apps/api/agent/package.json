@@ -12,6 +12,7 @@
     "build": "tsc",
     "diagnose:provider-conformance": "tsx scripts/diagnose-provider-conformance.ts",
     "generate:capabilities": "tsx scripts/generate-agent-capabilities.ts",
+    "generate:contracts": "python ../scripts/regenerate_agent_contracts.py",
     "generate:skills": "tsx scripts/generate-skill-manifest.ts",
     "generate:manifest": "npm run generate:capabilities && tsx scripts/generate-runtime-manifest.ts",
     "lint": "tsc --noEmit",

@@ -16,7 +16,7 @@ import { listPromptDescriptors } from "../src/prompts/registry.js";
 
 const agentRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REGENERATE_HINT =
-  "is out of date. Run `npm run generate:manifest` in apps/api/agent and commit the result.";
+  "is out of date. Run `python apps/api/scripts/regenerate_agent_contracts.py` and commit the results.";
 
 async function readJson(relativePath: string): Promise<unknown> {
   return JSON.parse(await readFile(resolve(agentRoot, relativePath), "utf8"));
