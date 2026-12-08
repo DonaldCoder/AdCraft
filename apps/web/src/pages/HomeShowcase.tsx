@@ -151,16 +151,30 @@ function useHeroQueueStartOffsets(
     const line = lineRef.current;
     if (!line) return;
 
+    let frameId: number | undefined;
+    const scheduleMeasure = () => {
+      if (frameId !== undefined) return;
+      if (typeof window.requestAnimationFrame !== "function") {
+        measure();
+        return;
+      }
+      frameId = window.requestAnimationFrame(() => {
+        frameId = undefined;
+        measure();
+      });
+    };
+
     measure();
     const resizeObserver = typeof ResizeObserver === "undefined"
       ? undefined
-      : new ResizeObserver(measure);
+      : new ResizeObserver(scheduleMeasure);
     resizeObserver?.observe(line);
-    window.addEventListener("resize", measure);
+    window.addEventListener("resize", scheduleMeasure);
 
     return () => {
       resizeObserver?.disconnect();
-      window.removeEventListener("resize", measure);
+      if (frameId !== undefined) window.cancelAnimationFrame(frameId);
+      window.removeEventListener("resize", scheduleMeasure);
     };
   }, [lineRef, measure]);
 

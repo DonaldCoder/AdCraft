@@ -69,16 +69,29 @@ export function HomeFilmSphere({ reducedMotion }: { reducedMotion: boolean }) {
       }
     }
     redraw.current = draw;
+    let resizeFrameId: number | undefined;
     function resize() {
       const { width, height } = surface.getBoundingClientRect();
       renderer?.resize(width, height);
       surface.style.setProperty("--radius", `${sphereRadius(width, height) * 0.94}px`);
       draw();
     }
+    function scheduleResize() {
+      if (resizeFrameId !== undefined) return;
+      if (typeof window.requestAnimationFrame !== "function") {
+        resize();
+        return;
+      }
+      resizeFrameId = window.requestAnimationFrame(() => {
+        resizeFrameId = undefined;
+        if (!alive) return;
+        resize();
+      });
+    }
     resize();
-    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleResize);
     sizes?.observe(surface);
-    window.addEventListener("resize", resize);
+    window.addEventListener("resize", scheduleResize);
 
     const hasVideoCallback = typeof player.requestVideoFrameCallback === "function";
     function markVideoFrame() {
@@ -167,7 +180,8 @@ export function HomeFilmSphere({ reducedMotion }: { reducedMotion: boolean }) {
       renderer?.dispose();
       visibility?.disconnect();
       sizes?.disconnect();
-      window.removeEventListener("resize", resize);
+      if (resizeFrameId !== undefined) window.cancelAnimationFrame(resizeFrameId);
+      window.removeEventListener("resize", scheduleResize);
       document.removeEventListener("visibilitychange", syncPlayback);
       screen.removeEventListener("webglcontextlost", onLost);
       screen.removeEventListener("webglcontextrestored", onRestored);

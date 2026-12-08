@@ -101,9 +101,22 @@ export function HologramParticlesCanvas() {
       renderParticles(context, particles, width, height, performance.now(), 0, false);
     };
 
+    let resizeFrame = 0;
+    const scheduleResize = () => {
+      if (resizeFrame) return;
+      if (typeof window.requestAnimationFrame !== "function") {
+        resize();
+        return;
+      }
+      resizeFrame = window.requestAnimationFrame(() => {
+        resizeFrame = 0;
+        resize();
+      });
+    };
+
     const observer = typeof ResizeObserver === "undefined"
       ? undefined
-      : new ResizeObserver(resize);
+      : new ResizeObserver(scheduleResize);
     observer?.observe(canvas);
     resize();
 
@@ -118,6 +131,7 @@ export function HologramParticlesCanvas() {
     if (!prefersReducedMotion) animationFrame = window.requestAnimationFrame(frame);
     return () => {
       observer?.disconnect();
+      if (resizeFrame) window.cancelAnimationFrame(resizeFrame);
       window.cancelAnimationFrame(animationFrame);
     };
   }, []);

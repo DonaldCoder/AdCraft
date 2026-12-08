@@ -23,8 +23,13 @@ export function ParticleIconStudy({ paused = false, shape, hoverOnly = false, ac
     const buffers: WebGLBuffer[] = [];
     let program: WebGLProgram | null = null;
     let observer: ResizeObserver | undefined;
+    let resizeFrame = 0;
     const dispose = () => {
       observer?.disconnect();
+      if (resizeFrame) {
+        window.cancelAnimationFrame(resizeFrame);
+        resizeFrame = 0;
+      }
       motionRef.current?.dispose();
       motionRef.current = null;
       buffers.forEach(buffer => gl.deleteBuffer(buffer));
@@ -117,13 +122,27 @@ export function ParticleIconStudy({ paused = false, shape, hoverOnly = false, ac
         shapeIndex: shape ? (shape === "butterfly" ? 0 : 1) : undefined,
         hoverOnly,
       });
-      observer = new ResizeObserver(() => motionRef.current?.redraw());
+      const scheduleRedraw = () => {
+        if (resizeFrame) return;
+        if (typeof window.requestAnimationFrame !== "function") {
+          motionRef.current?.redraw();
+          return;
+        }
+        resizeFrame = window.requestAnimationFrame(() => {
+          resizeFrame = 0;
+          motionRef.current?.redraw();
+        });
+      };
+      observer = new ResizeObserver(scheduleRedraw);
       observer.observe(canvas);
     } catch {
       setUnavailable(true);
       dispose();
     }
-    return () => { canvas.removeEventListener("webglcontextlost", lost); dispose(); };
+    return () => {
+      canvas.removeEventListener("webglcontextlost", lost);
+      dispose();
+    };
   }, [shape, hoverOnly, accented]);
 
   useEffect(() => { motionRef.current?.setPaused(paused); }, [paused]);
