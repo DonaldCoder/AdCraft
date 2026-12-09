@@ -111,6 +111,20 @@ export type ProductActionValidation = {
   valid: boolean; action_id: string; state_from: string; state_to: string;
   violations: Array<{ code: string; message: string; severity?: string }>;
 };
+export type ProviderBridgeItem = {
+  provider_id: string; capability_code: string; model_id: string; configured: boolean;
+  has_api_key: boolean; default_price_fen: number; price_unit: string;
+};
+export type ProviderBridgeStatus = {
+  media_mode: string;
+  image: ProviderBridgeItem;
+  video: ProviderBridgeItem;
+  capabilities?: Capability[];
+};
+export type BudgetLedgerRow = {
+  job_id: string; entry_type: string; amount_fen: number; provider_id: string;
+  model_id: string; external_reference: string; note: string; created_at: string;
+};
 
 export const studioApi = {
   bootstrap: (body: { workspace_name: string; slug: string; email: string; display_name: string }) =>
@@ -128,6 +142,14 @@ export const studioApi = {
   logout: () => studioFetch<{ revoked: boolean }>("/tokens/current", { method: "DELETE" }),
   budget: (campaignId: string) => studioFetch<Budget>(`/campaigns/${campaignId}/budget`),
   capabilities: () => studioFetch<Capability[]>("/capabilities"),
+  updateCapability: (code: string, body: { provider_id?: string; model_id?: string; model_version?: string; price_fen?: number; enabled?: boolean; supports_request_key_lookup?: boolean }) =>
+    studioFetch<Capability>(`/capabilities/${encodeURIComponent(code)}`, { method: "PUT", body: JSON.stringify(body) }),
+  bridgeStatus: () => studioFetch<ProviderBridgeStatus>("/providers/bridge-status"),
+  syncAdcraftProviders: () => studioFetch<{ media_mode: string; capabilities: Capability[] }>("/providers/sync-adcraft", { method: "POST" }),
+  tickGenerationJobs: (campaignId: string, steps = 3) =>
+    studioFetch<{ counts: Record<string, number>; budget: Budget; jobs: GenerationJob[] }>(`/campaigns/${campaignId}/generation-jobs/tick?steps=${steps}`, { method: "POST" }),
+  addCostAdjustment: (jobId: string, body: { amount_fen: number; reference: string; note?: string }) =>
+    studioFetch<Budget>(`/generation-jobs/${jobId}/cost-adjustments`, { method: "POST", body: JSON.stringify(body) }),
   generationJobs: (campaignId: string) => studioFetch<GenerationJob[]>(`/campaigns/${campaignId}/generation-jobs`),
   generateShot: (shotId: string, compiledPromptId: string) => studioFetch<GenerationJob>(`/shots/${shotId}/generate`, { method: "POST", body: JSON.stringify({ compiled_prompt_id: compiledPromptId }) }),
   cancelJob: (id: string) => studioFetch<GenerationJob>(`/generation-jobs/${id}/cancel`, { method: "POST" }),
@@ -144,6 +166,11 @@ export const studioApi = {
   agents: () => studioFetch<AgentDef[]>("/agents"),
   pipeline: (campaignId: string) => studioFetch<Pipeline>(`/campaigns/${campaignId}/pipeline`),
   startCampaign: (campaignId: string) => studioFetch<{ workflow_id: string }>(`/campaigns/${campaignId}/start`, { method: "POST" }),
+  advancePipeline: (campaignId: string, mode: "live" | "mock" = "mock", maxSteps = 12) =>
+    studioFetch<{ mode: string; workflow_step: Record<string, unknown>; executed: Array<Record<string, unknown>>; pipeline: Pipeline }>(
+      `/campaigns/${campaignId}/pipeline/advance`,
+      { method: "POST", body: JSON.stringify({ mode, max_steps: maxSteps }) },
+    ),
   runs: (taskId: string) => studioFetch<AgentRun[]>(`/agent-tasks/${taskId}/runs`),
   retryTask: (taskId: string) => studioFetch<AgentTask>(`/agent-tasks/${taskId}/retry`, { method: "POST" }),
   artifacts: (campaignId: string) => studioFetch<ArtifactSummary[]>(`/campaigns/${campaignId}/artifacts`),
@@ -158,7 +185,27 @@ export const studioApi = {
   asset: (id: string) => studioFetch<StudioAssetDetail>(`/assets/${id}`),
   versionPanels: (assetId: string, versionId: string) =>
     studioFetch<StudioVersionDetail>(`/assets/${assetId}/versions/${versionId}`),
-  impacts: (assetId: string) => studioFetch<Array<{ affected: Array<{ consumer_id: string; action: string }> }>>(`/assets/${assetId}/impacts`),
+  usages: (assetId: string) =>
+    studioFetch<Array<{ id: string; asset_version_id: string; consumer_type: string; consumer_id: string; role: string; created_at?: string }>>(`/assets/${assetId}/usages`),
+  impacts: (assetId: string) => studioFetch<Array<{ id?: string; old_version_id?: string; new_version_id?: string; affected: Array<{ consumer_type?: string; consumer_id: string; action: string }> }>>(`/assets/${assetId}/impacts`),
+  setRights: (versionId: string, body: { status: string; owner?: string; license_type?: string; allowed_use?: string[]; territory?: string[]; expires_at?: string | null; evidence_uri?: string | null }) =>
+    studioFetch<Record<string, unknown>>(`/assets/versions/${versionId}/rights`, { method: "PUT", body: JSON.stringify(body) }),
+  validateAssetVersion: (versionId: string, body: { require_poc_coverage?: boolean; require_material_atlas?: boolean } = {}) =>
+    studioFetch<{ valid: boolean; status: string; errors: Array<{ code: string; message: string }>; warnings?: Array<{ code: string; message: string }> }>(`/assets/versions/${versionId}/validate`, { method: "POST", body: JSON.stringify(body) }),
+  putArtworkManifest: (versionId: string, body: Record<string, unknown>) =>
+    studioFetch<Record<string, unknown>>(`/assets/versions/${versionId}/artwork-manifest`, { method: "PUT", body: JSON.stringify(body) }),
+  requestApproval: (body: { gate_code: string; artifact_type: string; artifact_version_id: string; campaign_id?: string | null; lock_on_approval?: boolean }) =>
+    studioFetch<StudioApprovalRow>("/approvals", { method: "POST", body: JSON.stringify(body) }),
+  releaseLock: (versionId: string, reason: string) =>
+    studioFetch<Record<string, unknown>>(`/assets/versions/${versionId}/release-lock?reason=${encodeURIComponent(reason)}`, { method: "POST" }),
+  addMaterialState: (assetId: string, body: { state_kind: string; upload_id: string; panel_code?: string }) =>
+    studioFetch<StudioVersionDetail>(`/assets/${assetId}/material-states`, { method: "POST", body: JSON.stringify(body) }),
+  addExtraAngle: (assetId: string, body: { campaign_id: string; angle_name: string; required_panels?: string[] }) =>
+    studioFetch<StudioWorkOrder>(`/assets/${assetId}/extra-angles`, { method: "POST", body: JSON.stringify(body) }),
+  fulfillWorkOrder: (workOrderId: string, body: { upload_ids: Record<string, string>; compat?: Record<string, unknown>; rights?: Record<string, unknown>; material_states?: Record<string, string> }) =>
+    studioFetch<StudioWorkOrder & { output_version?: StudioVersionDetail; still_missing?: string[] }>(`/assets/work-orders/${workOrderId}/fulfill`, { method: "POST", body: JSON.stringify(body) }),
+  createBible: (body: { bible_type: string; key: string; content: Record<string, unknown>; campaign_id?: string | null }) =>
+    studioFetch<StudioBible>("/bibles", { method: "POST", body: JSON.stringify(body) }),
   campaigns: () => studioFetch<StudioCampaignRow[]>("/campaigns"),
   campaign: (id: string) => studioFetch<StudioCampaignRow>(`/campaigns/${id}`),
   createCampaign: (body: { name: string; brief: Record<string, unknown>; budget_limit_fen?: number }) =>
@@ -190,13 +237,19 @@ export const studioApi = {
 
 export type StudioAssetSummary = {
   id: string; asset_code: string; name: string; asset_type: string; current_version_id: string | null; status?: string;
+  scene_occupancy?: string; brand?: string | null; sku?: string | null;
 };
 export type StudioAssetDetail = StudioAssetSummary & {
-  versions: Array<{ id: string; version_no: number; status: string; content_hash: string; rights_status?: string }>;
+  versions: Array<{ id: string; version_no: number; status: string; content_hash: string; rights_status?: string; created_at?: string }>;
 };
 export type StudioVersionDetail = {
-  id: string; status: string; content_hash: string; rights_status?: string;
-  panels: Array<{ id: string; panel_code: string; content_hash: string }>;
+  id: string; version_no?: number; status: string; content_hash: string; rights_status?: string;
+  panels: Array<{ id: string; panel_code: string; content_hash: string; width?: number; height?: number; mime_type?: string }>;
+  material_states?: Array<{ state_kind: string; panel_id: string }>;
+  view_sets?: Array<{ kind: string; required_panel_codes: string[] }>;
+  artwork_manifest?: Record<string, unknown> | null;
+  rights?: { status: string; owner?: string | null; license_type?: string | null; allowed_use?: string[]; territory?: string[]; expires_at?: string | null; evidence_uri?: string | null; reviewed_by?: string | null } | null;
+  provenance?: { source_type: string; source_ref?: string | null; created_by?: string; content_hash: string };
   manifest?: { coverage?: { missing: string[] } };
 };
 export type StudioBible = { id: string; key: string; version_no: number; content_hash: string; content: Record<string, unknown> };

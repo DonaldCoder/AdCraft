@@ -433,6 +433,19 @@ def impacts(asset_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
     return assets.list_impacts(c.s, c.p, asset_id)
 
 
+class MaterialStateBody(BaseModel):
+    state_kind: str = Field(min_length=1)
+    upload_id: str = Field(min_length=1)
+    panel_code: str | None = None
+
+
+@router.post("/assets/{asset_id}/material-states", status_code=201)
+def add_material_state(asset_id: str, body: MaterialStateBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return assets.add_material_state_version(
+        c.s, c.p, c.storage, asset_id, state_kind=body.state_kind, upload_id=body.upload_id, panel_code=body.panel_code
+    )
+
+
 @router.post("/assets/{asset_id}/extra-angles", status_code=201)
 def extra_angle(asset_id: str, body: ExtraAngleBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
     """Open an EXTRA_ANGLE work order (operation=ADD_PANELS) whose parent is the exact current version of the source asset."""
@@ -708,6 +721,45 @@ def campaign_pipeline(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]
             "tasks": agent_runtime.list_tasks(c.s, c.p, campaign_id)}
 
 
+class PipelineAdvanceBody(BaseModel):
+    mode: str = "live"  # "live" | "mock"
+    max_steps: int = 12
+
+
+@router.post("/campaigns/{campaign_id}/pipeline/advance")
+def campaign_pipeline_advance(
+    campaign_id: str,
+    body: PipelineAdvanceBody | None = None,
+    c: Ctx = Depends(ctx),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    import json
+
+    from sqlalchemy import select
+
+    from app.studio.agents.local_runner import advance_local
+    from app.studio.agents.service import make_sessions
+    from app.studio.core import get_scoped
+    from app.studio.models import StudioWorkflowRun
+
+    c.p.require("write")
+    get_scoped(c.s, StudioCampaign, c.p, campaign_id, "CAMPAIGN_NOT_FOUND")
+    req = body or PipelineAdvanceBody()
+    sessions = make_sessions(settings)
+    result = advance_local(sessions, campaign_id, mode=req.mode, max_steps=req.max_steps)
+    with sessions() as s:
+        flow = s.scalar(select(StudioWorkflowRun).where(StudioWorkflowRun.campaign_id == campaign_id, StudioWorkflowRun.workflow_type == "CampaignWorkflow"))
+        pipe = {
+            "campaign_id": campaign_id,
+            "workflow": None if flow is None else {"workflow_id": flow.workflow_id, "stage": flow.stage, "status": flow.status, "state": json.loads(flow.state_json)},
+            "tasks": agent_runtime.list_tasks(s, c.p, campaign_id),
+        }
+    return {
+        **result,
+        "pipeline": pipe,
+    }
+
+
 @router.post("/campaigns/{campaign_id}/start", status_code=202)
 def campaign_start(campaign_id: str, request: Request, c: Ctx = Depends(ctx)) -> dict[str, Any]:
     c.p.require("write")
@@ -830,6 +882,79 @@ class AdjustmentBody(BaseModel):
     amount_fen: int
     reference: str
     note: str = ""
+
+
+@router.get("/providers/bridge-status")
+def providers_bridge_status(c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    c.p.require("read")
+    from app.studio.adapters.provider_bridge import bridge_status
+
+    return {
+        **bridge_status(),
+        "capabilities": gen_service.list_capabilities(c.s, c.p),
+    }
+
+
+@router.post("/providers/sync-adcraft")
+def providers_sync_adcraft(c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    c.p.require("admin")
+    from app.studio.adapters.provider_bridge import bridge_status
+
+    st = bridge_status()
+    updated = []
+    for key in ("image", "video"):
+        info = st[key]
+        updated.append(
+            gen_service.update_capability(
+                c.s,
+                c.p,
+                info["capability_code"],
+                {
+                    "provider_id": info["provider_id"],
+                    "model_id": info["model_id"],
+                    "price_fen": info["default_price_fen"],
+                    "enabled": True,
+                    "supports_request_key_lookup": True,
+                },
+            )
+        )
+    return {"media_mode": st["media_mode"], "capabilities": updated}
+
+
+@router.post("/campaigns/{campaign_id}/generation-jobs/tick")
+def generation_jobs_tick(campaign_id: str, steps: int = 3, c: Ctx = Depends(ctx), settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    c.p.require("write")
+    from sqlalchemy import update as sa_update
+
+    from app.studio.agents.service import make_sessions
+    from app.studio.core import get_scoped
+    from app.studio.generation import worker as gen_worker
+    from app.studio.models import StudioCampaign, StudioGenerationJob
+
+    get_scoped(c.s, StudioCampaign, c.p, campaign_id, "CAMPAIGN_NOT_FOUND")
+    sessions = make_sessions(settings)
+    bounded = max(1, min(int(steps), 5))
+    aggregate: dict[str, int] = {}
+    for _ in range(bounded):
+        with sessions() as s:
+            s.execute(
+                sa_update(StudioGenerationJob)
+                .where(
+                    StudioGenerationJob.workspace_id == c.p.workspace_id,
+                    StudioGenerationJob.campaign_id == campaign_id,
+                    StudioGenerationJob.status.in_(("BUDGET_RESERVED", "SUBMITTED", "RUNNING", "COLLECTING")),
+                )
+                .values(next_action_at=gen_service.iso(gen_service.utcnow()))
+            )
+        counts = gen_worker.run_once(sessions, c.storage, role="all")
+        for k, v in counts.items():
+            aggregate[k] = aggregate.get(k, 0) + v
+    with sessions() as s:
+        return {
+            "counts": aggregate,
+            "budget": gen_service.campaign_budget(s, c.p, campaign_id),
+            "jobs": gen_service.list_jobs(s, c.p, campaign_id),
+        }
 
 
 @router.get("/capabilities")

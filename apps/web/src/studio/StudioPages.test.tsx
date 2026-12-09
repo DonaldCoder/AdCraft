@@ -202,4 +202,118 @@ describe("Quality Lab and delivery pages", () => {
     expect(screen.getByText(/单次试点生成成本不超过 ¥160/)).toBeTruthy();
     expect(screen.getByText(/0.5 h/)).toBeTruthy();
   });
+
+  it("renders Material State Atlas, Work Orders reuse console, and Asset Detail consistency panels", async () => {
+    localStorage.setItem("studio.token", "t");
+    localStorage.setItem("studio.workspace", "w1");
+    mockFetch({
+      "/assets/a-prod/versions/v1": {
+        id: "v1", version_no: 1, status: "DRAFT", content_hash: "sha256:" + "f".repeat(64), rights_status: "CLEARED",
+        panels: [{ id: "p1", panel_code: "FRONT", content_hash: "sha256:" + "1".repeat(64) }],
+        material_states: [{ state_kind: "EXTRUDED", panel_id: "p1" }],
+        rights: { status: "CLEARED", owner: "Brand", allowed_use: ["ad_video"], territory: ["CN"] },
+        provenance: { source_type: "MANUAL_UPLOAD", content_hash: "sha256:" + "f".repeat(64) },
+      },
+      "/assets/a-prod/usages": [{ id: "u1", asset_version_id: "v1", consumer_type: "SHOT", consumer_id: "SH-002", role: "PRODUCT" }],
+      "/assets/a-prod/impacts": [],
+      "/assets/a-prod": {
+        id: "a-prod", asset_code: "PV-001", name: "身体乳 200ml", asset_type: "PRODUCT_VISUAL", current_version_id: "v1", sku: "SKU-LOTION-FLIP200",
+        versions: [{ id: "v1", version_no: 1, status: "DRAFT", content_hash: "sha256:" + "f".repeat(64), rights_status: "CLEARED" }],
+      },
+      "/assets/work-orders": [
+        { id: "wo-1", campaign_id: "c1", asset_id: null, asset_type: "PRODUCT_VISUAL", operation: "CREATE_OR_COMPLETE", status: "REUSE_CHECK",
+          requirements: {}, required_panels: ["FRONT", "LABEL_L0"], reuse_policy: "RULES", prompt_review_policy: "REVIEW_REQUIRED",
+          specialist_agent: "A6", reuse_result: "REUSE_PARTIAL", reuse_detail: { reason: "缺少 LABEL_L0 面板" }, chosen_version_id: null, panels: [] },
+      ],
+      "/assets": { items: [{ id: "a-prod", asset_code: "PV-001", name: "身体乳 200ml", asset_type: "PRODUCT_VISUAL", current_version_id: "v1", sku: "SKU-LOTION-FLIP200" }] },
+    });
+
+    render(<MemoryRouter initialEntries={["/materials"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/Material State Atlas/)).toBeTruthy();
+    expect(screen.getByText(/EXTRUDED · 挤出膏体/)).toBeTruthy();
+
+    cleanup();
+    render(<MemoryRouter initialEntries={["/work-orders"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/REUSE_PARTIAL/)).toBeTruthy();
+    expect(screen.getByText(/缺少 LABEL_L0 面板/)).toBeTruthy();
+
+    cleanup();
+    render(<MemoryRouter initialEntries={["/products/a-prod"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/PV-001 身体乳 200ml/)).toBeTruthy();
+    expect(screen.getByText(/产品 L0 原始标签清单/)).toBeTruthy();
+    expect(screen.getByText(/SH-002/)).toBeTruthy();
+  });
+
+  it("renders AdCraft Provider Bridge status, inline capability pricing, and immutable Cost Ledger", async () => {
+    localStorage.setItem("studio.token", "t");
+    localStorage.setItem("studio.workspace", "w1");
+    mockFetch({
+      "/providers/bridge-status": {
+        media_mode: "mock",
+        image: { provider_id: "adcraft-image", capability_code: "image.panel", model_id: "doubao-seedream-5-0", configured: true, has_api_key: false, default_price_fen: 30, price_unit: "PER_IMAGE" },
+        video: { provider_id: "adcraft-video", capability_code: "video.i2v", model_id: "doubao-seedance-2-0", configured: true, has_api_key: false, default_price_fen: 100, price_unit: "PER_SECOND" },
+      },
+      "/campaigns/c1/budget": {
+        limit_fen: 16000, settled_fen: 350, reserved_fen: 100, remaining_fen: 15550, currency: "CNY",
+        ledger: [
+          { job_id: "j1", entry_type: "SETTLEMENT", amount_fen: 350, provider_id: "adcraft-video", model_id: "doubao-seedance-2-0", external_reference: "settle:adcraft-video-abc", note: "ESTIMATED_FALLBACK", created_at: "2026-12-09T01:00:00Z" },
+        ],
+      },
+      "/capabilities": [
+        { code: "video.i2v", kind: "VIDEO", provider_id: "adcraft-video", model_id: "doubao-seedance-2-0", enabled: true, price_unit: "PER_SECOND", price_fen: 100 },
+      ],
+      "/campaigns/c1/generation-jobs": [],
+      "/campaigns/c1": { id: "c1", name: "身体乳 15s 竖屏试点广告", status: "DRAFT" },
+    });
+    render(<MemoryRouter initialEntries={["/campaigns/c1/generation"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/AdCraft API Space 桥接状态/)).toBeTruthy();
+    expect(screen.getByText(/一键同步绑定 AdCraft 能力/)).toBeTruthy();
+    expect(screen.getByText(/不可变成本台账/)).toBeTruthy();
+    expect(screen.getByText(/settle:adcraft-video-abc/)).toBeTruthy();
+  });
+
+  it("renders Director Pipeline A0-A9 stepper, RP-1 approvals, Artifacts Inspector, and 3-way Treatment comparison", async () => {
+    localStorage.setItem("studio.token", "t");
+    localStorage.setItem("studio.workspace", "w1");
+    mockFetch({
+      "/campaigns/c1/pipeline": {
+        campaign_id: "c1",
+        workflow: { workflow_id: "campaign-c1", stage: "RP1_REVIEW", status: "WAITING_HUMAN", state: { awaiting: "PRODUCT_FACT+CLAIM approval" } },
+        tasks: [{ id: "t1", agent_id: "A0", task_type: "BRIEF_ANALYSIS", status: "SUCCEEDED", stage: "brief_analysis", last_error_code: null, depends_on: [] }],
+      },
+      "/campaigns/c1/artifacts": [
+        { id: "art-tc", artifact_type: "TreatmentCollection", content_hash: "sha256:" + "1".repeat(64) },
+        { id: "art-dp", artifact_type: "CreativeDecisionPack", content_hash: "sha256:" + "2".repeat(64) },
+      ],
+      "/artifacts/art-tc": {
+        id: "art-tc", artifact_type: "TreatmentCollection", content_hash: "sha256:" + "1".repeat(64),
+        content: {
+          treatments: [
+            { treatment_id: "T1", title: "晨光浴室叙事", logline: "三态真实推开", beats: ["S1"], claims_used: ["CL-001"], feasibility: "HIGH" },
+            { treatment_id: "T2", title: "微距实验室", logline: "静物光影", beats: ["S1"], claims_used: ["CL-001"], feasibility: "MEDIUM" },
+            { treatment_id: "T3", title: "晚间护肤仪式", logline: "暖光氛围", beats: ["S1"], claims_used: ["CL-002"], feasibility: "MEDIUM" },
+          ],
+        },
+      },
+      "/artifacts/art-dp": {
+        id: "art-dp", artifact_type: "CreativeDecisionPack", content_hash: "sha256:" + "2".repeat(64),
+        content: { recommended_treatment_id: "T1", rationale: "色温最稳定且三态可控", risks: [], scores: [{ treatment_id: "T1", dimensions: { cost: 9 } }] },
+      },
+      "/approvals": [
+        { id: "ap1", gate_code: "PRODUCT_FACT", status: "PENDING", artifact_version_id: "art-fl", content_hash: "sha256:" + "3".repeat(64), campaign_id: "c1" },
+      ],
+      "/campaigns/c1": { id: "c1", name: "身体乳 15s", status: "DRAFT" },
+    });
+
+    render(<MemoryRouter initialEntries={["/campaigns/c1"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/本地推进（试点模拟）/)).toBeTruthy();
+    expect(screen.getByText(/RP-1（产品事实 \/ 宣称）与 G1 审批门禁/)).toBeTruthy();
+    expect(screen.getByText(/不可变结构化产物/)).toBeTruthy();
+
+    cleanup();
+    render(<MemoryRouter initialEntries={["/campaigns/c1/treatments"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/A0 导演 7 维决策建议（推荐：T1）/)).toBeTruthy();
+    expect(screen.getByText(/晨光浴室叙事/)).toBeTruthy();
+    expect(screen.getByText(/微距实验室/)).toBeTruthy();
+  });
 });

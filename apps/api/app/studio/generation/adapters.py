@@ -204,7 +204,13 @@ OVERRIDES: dict[str, ProviderAdapter] = {}
 
 
 def get_adapter(provider_id: str, environ: Mapping[str, str] | None = None) -> ProviderAdapter:
-    return OVERRIDES.get(provider_id) or HttpProviderAdapter(provider_id, environ)
+    if provider_id in OVERRIDES:
+        return OVERRIDES[provider_id]
+    if provider_id in ("adcraft-image", "adcraft-video"):
+        from app.studio.adapters.provider_bridge import AdCraftBridgeAdapter
+
+        return AdCraftBridgeAdapter(provider_id, environ)
+    return HttpProviderAdapter(provider_id, environ)
 
 
 def webhook_secret(provider_id: str, environ: Mapping[str, str] | None = None) -> str:

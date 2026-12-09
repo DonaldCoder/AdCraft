@@ -897,3 +897,46 @@ def fulfill_work_order(s: Session, p: Principal, storage: ObjectStorage, work_or
     outbox(s, p, "work_order", wo.id, "work_order.fulfilled", {"version": version["id"], "missing": still_missing, "status": wo.status})
     s.flush()
     return {**work_order_dict(s, wo), "output_version": version, "still_missing": still_missing}
+
+
+def add_material_state_version(
+    s: Session,
+    p: Principal,
+    storage: ObjectStorage,
+    asset_id: str,
+    *,
+    state_kind: str,
+    upload_id: str,
+    panel_code: str | None = None,
+) -> dict[str, Any]:
+    """Create a new immutable version attaching an independent Material State panel (EXTRUDED / SPREAD / THIN_LAYER)."""
+    p.require("write")
+    normalized_state = "THIN_LAYER" if state_kind == "EVEN_LAYER" else state_kind
+    if normalized_state not in d.MATERIAL_STATES:
+        raise StudioError("INVALID_MATERIAL_STATE", f"state_kind must be one of {d.MATERIAL_STATES}.", 422)
+    asset = get_scoped(s, StudioAsset, p, asset_id, "ASSET_NOT_FOUND")
+    if asset.asset_type != "PRODUCT_VISUAL":
+        raise StudioError("MATERIAL_STATE_UNSUPPORTED", "Material states only apply to PRODUCT_VISUAL assets.", 422)
+    up = get_scoped(s, StudioUpload, p, upload_id, "UPLOAD_NOT_FOUND")
+    if up.status != "INGESTED" or not up.content_hash:
+        raise StudioError("UPLOAD_NOT_INGESTED", "Upload must be ingested before attaching a material state.", 409)
+    base = s.get(StudioAssetVersion, asset.current_version_id) if asset.current_version_id else None
+    code = (panel_code or f"MATERIAL_{normalized_state}").strip().upper()
+    info = _j(up.detail_json)
+    new_panel = {"panel_code": code, "storage_key": up.storage_key, "content_hash": up.content_hash, "info": info, "size": info["size"]}
+
+    existing_states: dict[str, str] = {}
+    if base is not None:
+        base_panels = {x.id: x.panel_code for x in s.scalars(select(StudioPanel).where(StudioPanel.asset_version_id == base.id))}
+        for ms in s.scalars(select(StudioMaterialState).where(StudioMaterialState.asset_version_id == base.id)):
+            if ms.panel_id in base_panels:
+                existing_states[ms.state_kind] = base_panels[ms.panel_id]
+    existing_states[normalized_state] = code
+
+    version = create_version(
+        s, p, storage, asset=asset, panels=[new_panel], source_type="MANUAL_UPLOAD",
+        source_ref=upload_id, base_version=base, material_panels=existing_states,
+    )
+    audit(s, p, "asset.material_state", "asset_version", version["id"], {"state_kind": normalized_state, "panel_code": code})
+    s.flush()
+    return get_version(s, p, asset.id, version["id"])
