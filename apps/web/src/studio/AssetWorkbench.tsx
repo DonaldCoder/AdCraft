@@ -97,20 +97,59 @@ export function AuthImage({ panelId, alt }: { panelId: string; alt: string }) {
   return src ? <img src={src} alt={alt} width={160} style={{ borderRadius: 8, border: "1px solid var(--border-default)" }} /> : <span className="studio-code">{alt}（加载中）</span>;
 }
 
-async function twoPhaseUpload(file: File, purpose: Record<string, unknown>): Promise<{ upload_id: string; status: string; error_code?: string }> {
+function inferImageMime(file: File): string {
+  const raw = (file.type || "").trim().toLowerCase();
+  if (raw === "image/jpg") return "image/jpeg";
+  if (raw === "image/png" || raw === "image/jpeg" || raw === "image/webp") return raw;
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  return "image/png";
+}
+
+function defaultNameFromFile(filename: string): string {
+  const stem = filename.replace(/\.[^.]+$/, "").trim();
+  return stem || filename || "未命名资产";
+}
+
+async function twoPhaseUpload(
+  file: File,
+  purpose: Record<string, unknown>,
+): Promise<{ upload_id: string; status: string; error_code?: string; detail?: Record<string, unknown> }> {
+  const mime = inferImageMime(file);
   const init = await studioFetch<{ upload_id: string; upload_url: string }>("/uploads/init", {
     method: "POST",
-    body: JSON.stringify({ filename: file.name, mime: file.type || "image/png", size: file.size, purpose }),
+    body: JSON.stringify({
+      filename: file.name,
+      mime,
+      size: file.size,
+      purpose: { allow_duplicate: true, ...purpose },
+    }),
   });
-  const put = await fetch(init.upload_url, { method: "PUT", body: file });
-  if (!put.ok) throw new Error(`上传失败 ${put.status}`);
-  const done = await studioFetch<{ status: string; error_code?: string }>(`/uploads/${init.upload_id}/complete`, { method: "POST" });
-  return { upload_id: init.upload_id, status: done.status, error_code: done.error_code };
+  const put = await fetch(init.upload_url, {
+    method: "PUT",
+    headers: { "Content-Type": mime },
+    body: file,
+  });
+  if (!put.ok) {
+    let reason = `上传内容失败 (${put.status})`;
+    try {
+      const body = (await put.json()) as { error?: { message?: string } };
+      if (body?.error?.message) reason = body.error.message;
+    } catch { /* keep status */ }
+    throw new Error(reason);
+  }
+  const done = await studioFetch<{ status: string; error_code?: string; detail?: Record<string, unknown> }>(
+    `/uploads/${init.upload_id}/complete`,
+    { method: "POST" },
+  );
+  return { upload_id: init.upload_id, status: done.status, error_code: done.error_code, detail: done.detail };
 }
 
 export function AssetRegistryPage({ title, assetType, basePath }: { title: string; assetType: string; basePath: string }) {
   const [items, setItems] = useState<StudioAssetSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
   const [panel, setPanel] = useState(PANEL_PRESETS[assetType]?.[0] ?? "FRONT");
@@ -131,19 +170,28 @@ export function AssetRegistryPage({ title, assetType, basePath }: { title: strin
   }, [assetType, load]);
 
   async function submit(file: File) {
-    setMsg(""); setError("");
+    setMsg(""); setError(""); setUploading(true);
+    const resolvedName = name.trim() || defaultNameFromFile(file.name);
+    if (!name.trim()) setName(resolvedName);
     try {
       const done = await twoPhaseUpload(file, {
         asset_type: assetType,
-        name,
-        panel_code: panel,
-        ...(sku ? { sku } : {}),
+        name: resolvedName,
+        panel_code: panel.trim() || (PANEL_PRESETS[assetType]?.[0] ?? "FRONT"),
+        ...(sku.trim() ? { sku: sku.trim() } : {}),
         ...(assetType === "BACKGROUND" ? { scene_occupancy: "EMPTY" } : {}),
       });
-      setMsg(done.status === "INGESTED" ? "已入库" : `已隔离：${done.error_code ?? done.status}`);
-      load();
+      if (done.status === "INGESTED") {
+        setMsg(`已入库：${resolvedName}`);
+        load();
+      } else {
+        const detailMsg = typeof done.detail?.message === "string" ? `（${done.detail.message}）` : "";
+        setError(`已隔离：${done.error_code ?? done.status}${detailMsg}`);
+      }
     } catch (e) {
-      setMsg((e as Error).message);
+      setError((e as Error).message);
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -181,11 +229,20 @@ export function AssetRegistryPage({ title, assetType, basePath }: { title: strin
               </label>
             )}
             <label className="studio-field">
-              选择图片（PNG / JPEG / WebP）
-              <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!name}
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) void submit(f); }} />
+              选择图片（PNG / JPEG / WebP，未填名称将自动使用文件名）
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                disabled={uploading}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void submit(f);
+                }}
+              />
             </label>
           </div>
+          {uploading && <p role="status" className="studio-notice" style={{ marginTop: 10 }}>正在上传并校验图片格式与 SHA-256 哈希…</p>}
           {msg && <p role="status" className="studio-notice" style={{ marginTop: 10 }}>{msg}</p>}
         </form>
       </div>
@@ -464,7 +521,7 @@ export function AssetDetailWorkbench() {
               <h2>Material State Atlas（三态独立材质图谱）</h2>
               <div className="studio-grid studio-grid--2">
                 {MATERIAL_STATE_META.map((m) => {
-                  const bound = version.material_states?.find((s) => s.state_kind === m.kind);
+                  const bound = version.material_states?.find((s) => s.state_kind === m.kind && Boolean(s.panel_id));
                   return (
                     <div key={m.kind} className="studio-kpi">
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
@@ -478,12 +535,16 @@ export function AssetDetailWorkbench() {
                       {bound && <div style={{ marginTop: 8 }}><AuthImage panelId={bound.panel_id} alt={m.kind} /></div>}
                       <label className="studio-field" style={{ marginTop: 8 }}>
                         上传/更新为新不可变版本
-                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => {
+                        <input type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" onChange={(e) => {
                           const file = e.target.files?.[0];
+                          e.target.value = "";
                           if (!file) return;
                           void runAction(async () => {
-                            const up = await twoPhaseUpload(file, { asset_type: "REFERENCE_UPLOAD", name: `${asset.name}-${m.kind}`, panel_code: `MATERIAL_${m.kind}` });
-                            if (up.status !== "INGESTED") throw new Error(`上传隔离：${up.error_code ?? up.status}`);
+                            const up = await twoPhaseUpload(file, { attach_only: true, asset_type: "REFERENCE_UPLOAD", name: `${asset.name}-${m.kind}`, panel_code: `MATERIAL_${m.kind}` });
+                            if (up.status !== "INGESTED") {
+                              const detailMsg = typeof up.detail?.message === "string" ? `（${up.detail.message}）` : "";
+                              throw new Error(`上传隔离：${up.error_code ?? up.status}${detailMsg}`);
+                            }
                             const nextVer = await studioApi.addMaterialState(asset.id, { state_kind: m.kind, upload_id: up.upload_id });
                             setNotice(`已为 ${m.kind} 生成新不可变版本（${nextVer.id.slice(0, 8)}）。`);
                             await load(nextVer.id);
