@@ -654,6 +654,14 @@ def get_work_order(s: Session, p: Principal, work_order_id: str) -> dict[str, An
     return work_order_dict(s, get_scoped(s, StudioWorkOrder, p, work_order_id, "WORK_ORDER_NOT_FOUND"))
 
 
+def list_work_orders(s: Session, p: Principal, campaign_id: str | None = None) -> list[dict[str, Any]]:
+    p.require("read")
+    query = select(StudioWorkOrder).where(StudioWorkOrder.workspace_id == p.workspace_id).order_by(StudioWorkOrder.created_at.desc())
+    if campaign_id:
+        query = query.where(StudioWorkOrder.campaign_id == campaign_id)
+    return [work_order_dict(s, wo) for wo in s.scalars(query)]
+
+
 def _rights_cover(rights: StudioRights | None, use: str | None, territory: str | None, today: str) -> str | None:
     if rights is None or rights.status != "CLEARED":
         return "RIGHTS_NOT_CLEARED"

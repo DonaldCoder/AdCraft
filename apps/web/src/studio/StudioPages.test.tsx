@@ -168,4 +168,38 @@ describe("Quality Lab and delivery pages", () => {
     expect(await screen.findByText(/已将 Ed 角色更新为 OWNER/)).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/members/u-ed") && init?.method === "PATCH")).toBe(true);
   });
+
+  it("prefills the Body Lotion 15s 6-shot pilot template and renders Pilot Acceptance Report", async () => {
+    localStorage.setItem("studio.token", "t");
+    localStorage.setItem("studio.workspace", "w1");
+    mockFetch({
+      "/campaigns/c1/pilot-report": {
+        campaign: { id: "c1", name: "身体乳 15s 竖屏试点广告", status: "DRAFT", brief_hash: "sha256:1234567890abcdef" },
+        budget: { limit_fen: 16000, settled_fen: 3200, reserved_fen: 0, remaining_fen: 12800, currency: "CNY", within_cap: true },
+        shots: { total: 6, target_count: 6, selected_count: 4, usable_target: 4, sh006_status: "PASSED", items: [] },
+        rework: { total_reworks: 1, demonstrated: true },
+        assets: { work_order_count: 4, reused_count: 2, reuse_rate: 0.5 },
+        approvals: { G1: { total: 1, approved: 1, pending: 0, rejected: 0 } },
+        deliveries: { count: 1, final_count: 1, label_gate_passed: true },
+        effort_logs: [{ id: 1, role: "运营", stage: "Brief", minutes: 30, note: "测试", actor_id: "u1", occurred_at: "2026-12-09" }],
+        total_effort_minutes: 30,
+        evaluation: { id: 2, verdict: "USABLE", score: 5, note: "可用", actor_id: "u1", occurred_at: "2026-12-09" },
+        checklist: [
+          { id: "budget_cap", title: "5. 单次试点生成成本不超过 ¥160 且所有调用有记录", target: "总消耗 ≤ ¥160.00", status: "PASS", detail: "已结算 ¥32.00" },
+        ],
+      },
+      "/campaigns/c1/budget": { limit_fen: 16000, settled_fen: 3200, reserved_fen: 0, remaining_fen: 12800, currency: "CNY" },
+      "/campaigns/c1": { id: "c1", name: "身体乳 15s 竖屏试点广告", status: "DRAFT", brief: { product: "身体乳", aspect: "9:16", duration_sec: 15 }, brief_hash: "sha256:1234567890abcdef" },
+      "/campaigns": [],
+    });
+    render(<MemoryRouter initialEntries={["/campaigns"]}><StudioRoutes /></MemoryRouter>);
+    (await screen.findByRole("button", { name: /一键填充：身体乳 15s 6镜试点模板/ })).click();
+    expect(await screen.findByText(/已填充身体乳 15s 6镜试点模板/)).toBeTruthy();
+
+    cleanup();
+    render(<MemoryRouter initialEntries={["/campaigns/c1/pilot"]}><StudioRoutes /></MemoryRouter>);
+    expect(await screen.findByText(/8 项试点验收清单/)).toBeTruthy();
+    expect(screen.getByText(/单次试点生成成本不超过 ¥160/)).toBeTruthy();
+    expect(screen.getByText(/0.5 h/)).toBeTruthy();
+  });
 });

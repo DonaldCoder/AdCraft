@@ -143,6 +143,9 @@ export function Layout({ children, workflowControls }: LayoutProps) {
             <LanguageSwitcher />
             {!isWorkflowRoute && (
               <>
+                <Link className="ghost-btn" to="/studio" onClick={closeAccountMenu}>
+                  <span>{locale === "zh-CN" ? "AI 制片工作台" : "AI Film Studio"}</span>
+                </Link>
                 <Link className="ghost-btn" to="/?guide=1" onClick={closeAccountMenu}>
                   <TutorialIcon />
                   <span>{labels.tutorial}</span>

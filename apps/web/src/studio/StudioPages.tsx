@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { AgentRegistryPage, CampaignListPage, GenerationPage, LlmSettingsPage, PipelinePage, ShotsPage, TaskRunsPage, TreatmentPage } from "./StudioAgentPages";
 import { DeliveryPage, QualityLabPage } from "./StudioQaPages";
+import { CampaignAssetsPage, PilotReportPage } from "./CampaignWorkspace";
 import { Link, NavLink, Outlet, Route, Routes, useParams } from "react-router-dom";
 import {
   loadSession, saveSession, studioApi, studioFetch,
-  type StudioAssetDetail, type StudioAssetSummary, type StudioBible, type StudioVersionDetail,
+  type StudioApprovalRow, type StudioAssetDetail, type StudioAssetSummary, type StudioBible, type StudioVersionDetail,
 } from "./studioApi";
+import "./studio.css";
 
 function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
@@ -26,19 +28,42 @@ function Async<T>({ result, children }: { result: { data?: T; error?: string; lo
 }
 
 export function StudioLayout() {
-  const links: Array<[string, string]> = [
-    ["/studio", "总览"], ["/studio/personas", "人物"], ["/studio/products", "产品"], ["/studio/backgrounds", "背景"],
-    ["/studio/bibles", "Production Bible"], ["/studio/campaigns", "Campaign"], ["/studio/agents", "Agent"], ["/studio/llm", "模型"], ["/studio/approvals", "审批"], ["/studio/settings", "设置"],
+  const groups: Array<{ heading: string; links: Array<[string, string]> }> = [
+    { heading: "工作台", links: [["/studio", "总览"], ["/studio/campaigns", "Campaign 项目"]] },
+    { heading: "资产与规范库", links: [["/studio/products", "产品"], ["/studio/personas", "人物"], ["/studio/backgrounds", "背景"], ["/studio/bibles", "Production Bible"]] },
+    { heading: "审批门禁", links: [["/studio/approvals", "审批队列 (G1–G4)"]] },
+    { heading: "引擎与配置", links: [["/studio/agents", "Agent 注册表"], ["/studio/llm", "模型配置"], ["/studio/settings", "设置与权限"]] },
   ];
   const hasToken = Boolean(loadSession().token);
   return (
-    <div style={{ display: "flex", minHeight: "100vh" }}>
-      <nav aria-label="Studio" style={{ width: 180, padding: 16, display: "grid", alignContent: "start", gap: 8 }}>
-        {links.map(([to, label]) => <NavLink key={to} to={to} end={to === "/studio"}>{label}</NavLink>)}
+    <div className="studio-shell">
+      <nav aria-label="Studio" className="studio-sidebar">
+        <div className="studio-brand">
+          <span className="studio-brand-title">AI Film Studio</span>
+          <span className="studio-brand-sub">第一阶段试点工作台 · V1.0</span>
+        </div>
+        {groups.map((g) => (
+          <div key={g.heading} className="studio-nav-group">
+            <span className="studio-nav-heading">{g.heading}</span>
+            {g.links.map(([to, label]) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={to === "/studio"}
+                className={({ isActive }) => `studio-nav-link${isActive ? " active" : ""}`}
+              >
+                {label}
+              </NavLink>
+            ))}
+          </div>
+        ))}
+        <div className="studio-sidebar-footer">
+          <Link to="/" className="studio-btn studio-btn--sm">← 返回 AdCraft 主站</Link>
+        </div>
       </nav>
-      <main style={{ flex: 1, padding: 24 }}>
+      <main className="studio-main">
         {!hasToken && (
-          <p role="status" style={{ padding: 12, marginBottom: 16, border: "1px solid #d97706", borderRadius: 6 }}>
+          <p role="status" className="studio-banner">
             尚未配置访问凭证，请先 <Link to="/studio/settings">前往设置页初始化 Workspace 或填写 API Token</Link>。
           </p>
         )}
@@ -51,10 +76,55 @@ export function StudioLayout() {
 export function DashboardPage() {
   const r = useLoad(() => studioApi.dashboard(), []);
   return (
-    <section><h1>Studio 总览</h1>
-      <Async result={r}>{(d) => (
-        <dl>{Object.entries(d).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div>)}</dl>
-      )}</Async>
+    <section>
+      <div className="studio-header">
+        <div>
+          <h1>Studio 总览</h1>
+          <p className="studio-header-sub">可复用、可审校、可追溯的 AI 广告制片工作台（身体乳 15s 6镜试点闭环）。</p>
+        </div>
+        <div className="studio-actions">
+          <Link to="/studio/campaigns" className="studio-btn studio-btn--primary">进入 Campaign / 新建试点</Link>
+          <Link to="/studio/approvals" className="studio-btn">查看 G1–G4 审批队列</Link>
+        </div>
+      </div>
+      <div className="studio-card">
+        <Async result={r}>{(d) => {
+          const assetsByType = (d.assets_by_type ?? {}) as Record<string, number>;
+          const pendingByGate = (d.pending_approvals_by_gate ?? {}) as Record<string, number>;
+          const totalAssets = Object.values(assetsByType).reduce((a, b) => a + Number(b || 0), 0);
+          const totalPending = Object.values(pendingByGate).reduce((a, b) => a + Number(b || 0), 0);
+          return (
+            <>
+              <div className="studio-grid studio-grid--4" style={{ marginBottom: 16 }}>
+                <div className="studio-kpi">
+                  <div className="studio-kpi-label">Campaign 项目</div>
+                  <div className="studio-kpi-value">{String(d.campaigns ?? 0)}</div>
+                </div>
+                <div className="studio-kpi">
+                  <div className="studio-kpi-label">资产库总数</div>
+                  <div className="studio-kpi-value">{totalAssets}</div>
+                </div>
+                <div className="studio-kpi">
+                  <div className="studio-kpi-label">待审批门禁（G1–G4）</div>
+                  <div className="studio-kpi-value">{totalPending}</div>
+                </div>
+                <div className="studio-kpi">
+                  <div className="studio-kpi-label">进行中资产工作单</div>
+                  <div className="studio-kpi-value">{String(d.open_work_orders ?? 0)}</div>
+                </div>
+              </div>
+              <dl style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, fontSize: 13 }}>
+                {Object.entries(d).map(([k, v]) => (
+                  <div key={k} className="studio-kpi">
+                    <dt className="studio-kpi-label">{k}</dt>
+                    <dd style={{ margin: 0 }}>{typeof v === "object" && v !== null ? JSON.stringify(v) : String(v)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          );
+        }}</Async>
+      </div>
     </section>
   );
 }
@@ -156,11 +226,80 @@ export function BiblesPage() {
 
 export function ApprovalsPage() {
   const r = useLoad(() => studioApi.approvals(), []);
+  const [gateFilter, setGateFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [notice, setNotice] = useState("");
+  const [err, setErr] = useState("");
+
+  const handleDecide = async (row: StudioApprovalRow, decision: "APPROVED" | "REJECTED") => {
+    setNotice(""); setErr("");
+    const comment = window.prompt(decision === "APPROVED" ? "审批意见（可选）" : "驳回原因（建议填写）") ?? "";
+    try {
+      await studioApi.decide(row.id, {
+        decision,
+        artifact_version_id: row.artifact_version_id,
+        content_hash: row.content_hash ?? "",
+        comment,
+      });
+      setNotice(`已对 ${row.gate_code} 审批单提交 ${decision}。`);
+      r.reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+
   return (
-    <section><h1>审批</h1>
-      <Async result={r}>{(rows) => rows.length === 0 ? <p>没有待审批项。</p> : (
-        <ul>{rows.map((a) => <li key={a.id}>{a.gate_code} · {a.status} · 版本 {a.artifact_version_id}</li>)}</ul>
-      )}</Async>
+    <section>
+      <div className="studio-header">
+        <div>
+          <h1>审批队列（G1–G4 门禁）</h1>
+          <p className="studio-header-sub">G1 创意与 Claims · G2 资产与版权 · G3 分镜与 Prompt · G4 最终成片交付。</p>
+        </div>
+        <div className="studio-actions">
+          {(["ALL", "G1", "G2", "G3", "G4"] as const).map((g) => (
+            <button key={g} type="button" className={`studio-btn studio-btn--sm${gateFilter === g ? " studio-btn--primary" : ""}`} onClick={() => setGateFilter(g)}>
+              {g === "ALL" ? "全部门禁" : g}
+            </button>
+          ))}
+          <select aria-label="审批状态筛选" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ padding: "5px 8px", borderRadius: 6, background: "var(--surface-input)", color: "var(--text-primary)", border: "1px solid var(--border-default)" }}>
+            <option value="ALL">全部状态</option>
+            <option value="PENDING">待审批</option>
+            <option value="APPROVED">已通过</option>
+            <option value="REJECTED">已驳回</option>
+          </select>
+        </div>
+      </div>
+      {notice && <p role="status" className="studio-notice">{notice}</p>}
+      {err && <p role="alert" className="studio-alert">操作失败：{err}</p>}
+      <div className="studio-card">
+        <Async result={r}>{(rows) => {
+          const filtered = rows.filter((a) => (gateFilter === "ALL" || a.gate_code === gateFilter) && (statusFilter === "ALL" || a.status === statusFilter));
+          if (filtered.length === 0) return <p>没有待审批项。</p>;
+          return (
+            <table>
+              <thead><tr><th>门禁</th><th>状态</th><th>对象类型</th><th>版本 / Hash</th><th>操作</th></tr></thead>
+              <tbody>
+                {filtered.map((a) => (
+                  <tr key={a.id}>
+                    <td><span className="studio-badge studio-badge--info">{a.gate_code}</span></td>
+                    <td><span className={`studio-badge ${a.status === "APPROVED" ? "studio-badge--pass" : a.status === "REJECTED" ? "studio-badge--fail" : "studio-badge--warn"}`}>{a.status}</span></td>
+                    <td>{a.artifact_type ?? "-"}</td>
+                    <td><span className="studio-code">{a.artifact_version_id}</span>{a.content_hash ? <div className="studio-code">{a.content_hash.slice(0, 16)}</div> : null}</td>
+                    <td>
+                      {a.status === "PENDING" ? (
+                        <div className="studio-actions">
+                          <button type="button" className="studio-btn studio-btn--sm studio-btn--success" onClick={() => void handleDecide(a, "APPROVED")}>通过</button>
+                          <button type="button" className="studio-btn studio-btn--sm studio-btn--danger" onClick={() => void handleDecide(a, "REJECTED")}>驳回</button>
+                        </div>
+                      ) : "-"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }}</Async>
+      </div>
     </section>
   );
 }
@@ -391,10 +530,12 @@ export function StudioRoutes() {
         <Route path="campaigns" element={<CampaignListPage />} />
         <Route path="campaigns/:campaignId" element={<PipelinePage />} />
         <Route path="campaigns/:campaignId/treatments" element={<TreatmentPage />} />
+        <Route path="campaigns/:campaignId/assets" element={<CampaignAssetsPage />} />
         <Route path="campaigns/:campaignId/shots" element={<ShotsPage />} />
         <Route path="campaigns/:campaignId/generation" element={<GenerationPage />} />
         <Route path="campaigns/:campaignId/quality" element={<QualityLabPage />} />
         <Route path="campaigns/:campaignId/delivery" element={<DeliveryPage />} />
+        <Route path="campaigns/:campaignId/pilot" element={<PilotReportPage />} />
         <Route path="agent-tasks/:taskId" element={<TaskRunsPage />} />
         <Route path="agents" element={<AgentRegistryPage />} />
         <Route path="llm" element={<LlmSettingsPage />} />

@@ -314,6 +314,34 @@ def get_campaign(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
     return campaigns.get_campaign(c.s, c.p, campaign_id)
 
 
+class PilotEffortBody(BaseModel):
+    role: str = Field(min_length=1)
+    stage: str = Field(min_length=1)
+    minutes: int = Field(gt=0)
+    note: str = ""
+
+
+class PilotEvaluationBody(BaseModel):
+    verdict: str = Field(min_length=1)
+    score: int = Field(ge=1, le=5)
+    note: str = ""
+
+
+@router.get("/campaigns/{campaign_id}/pilot-report")
+def get_pilot_report(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return campaigns.pilot_report(c.s, c.p, campaign_id)
+
+
+@router.post("/campaigns/{campaign_id}/pilot-effort", status_code=201)
+def post_pilot_effort(campaign_id: str, body: PilotEffortBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return campaigns.record_pilot_effort(c.s, c.p, campaign_id, **body.model_dump())
+
+
+@router.post("/campaigns/{campaign_id}/pilot-evaluation", status_code=201)
+def post_pilot_evaluation(campaign_id: str, body: PilotEvaluationBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
+    return campaigns.record_pilot_evaluation(c.s, c.p, campaign_id, **body.model_dump())
+
+
 @router.put("/campaigns/{campaign_id}/brief")
 def put_brief(campaign_id: str, brief: dict[str, Any], c: Ctx = Depends(ctx)) -> dict[str, Any]:
     return campaigns.update_brief(c.s, c.p, campaign_id, brief)
@@ -362,6 +390,11 @@ def upload_get(upload_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
 def list_assets(asset_type: str | None = None, campaign_id: str | None = None, cursor: str | None = None,
                 limit: int = Query(50, ge=1, le=200), c: Ctx = Depends(ctx)) -> dict[str, Any]:
     return assets.list_assets(c.s, c.p, asset_type=asset_type, campaign_id=campaign_id, cursor=cursor, limit=limit)
+
+
+@router.get("/assets/work-orders")
+def list_work_orders(campaign_id: str | None = None, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
+    return assets.list_work_orders(c.s, c.p, campaign_id=campaign_id)
 
 
 @router.get("/assets/{asset_id}")

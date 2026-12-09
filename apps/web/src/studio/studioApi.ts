@@ -73,6 +73,45 @@ export type StudioMe = {
 export type StudioRoleInfo = { role: string; capabilities: string[]; description: string };
 export type StudioMemberRow = { user_id: string; email: string; display_name: string; kind: string; role: string; status: string };
 
+export type StudioCampaignRow = {
+  id: string; name: string; status: string; brief?: Record<string, unknown>; brief_hash?: string;
+  budget_limit_fen?: number; currency?: string; created_at?: string;
+};
+export type StudioWorkOrder = {
+  id: string; campaign_id: string; asset_id: string | null; asset_type: string; operation: string; status: string;
+  requirements: Record<string, unknown>; required_panels: string[]; reuse_policy: string;
+  prompt_review_policy: string; specialist_agent: string; reuse_result: string | null;
+  reuse_detail: Record<string, unknown> | null; chosen_version_id: string | null;
+  panels: Array<{ panel_code: string; required: boolean; status: string; selected_panel_id: string | null; failure_reason: string | null }>;
+};
+export type StudioApprovalRow = {
+  id: string; gate_code: string; status: string; artifact_type?: string; artifact_id?: string;
+  artifact_version_id: string; content_hash?: string; campaign_id?: string | null; created_at?: string;
+};
+export type PilotChecklistItem = { id: string; title: string; target: string; status: "PASS" | "WARN" | "PENDING" | "FAIL"; detail: string };
+export type PilotEffortLog = { id: number; role: string; stage: string; minutes: number; note: string; actor_id: string; occurred_at: string };
+export type PilotEvaluation = { id: number; verdict: string; score: number; note: string; actor_id: string; occurred_at: string };
+export type PilotReport = {
+  campaign: StudioCampaignRow;
+  budget: Budget & { within_cap: boolean };
+  shots: {
+    total: number; target_count: number; selected_count: number; usable_target: number; sh006_status: string;
+    items: Array<{ shot_id: string; shot_code: string; duration_ms: number; aspect: string; has_package: boolean; compile_status: string | null; job_count: number; qa_count: number; rework_count: number; selected_mode: string | null }>;
+  };
+  rework: { total_reworks: number; demonstrated: boolean };
+  assets: { work_order_count: number; reused_count: number; reuse_rate: number };
+  approvals: Record<string, { total: number; approved: number; pending: number; rejected: number }>;
+  deliveries: { count: number; final_count: number; label_gate_passed: boolean };
+  effort_logs: PilotEffortLog[];
+  total_effort_minutes: number;
+  evaluation: PilotEvaluation | null;
+  checklist: PilotChecklistItem[];
+};
+export type ProductActionValidation = {
+  valid: boolean; action_id: string; state_from: string; state_to: string;
+  violations: Array<{ code: string; message: string; severity?: string }>;
+};
+
 export const studioApi = {
   bootstrap: (body: { workspace_name: string; slug: string; email: string; display_name: string }) =>
     studioFetch<{ workspace_id: string; user_id: string; token: string; role: string }>("/bootstrap", { method: "POST", body: JSON.stringify(body) }),
@@ -113,17 +152,37 @@ export const studioApi = {
     studioFetch<unknown>(`/campaigns/${campaignId}/treatment-selection`, { method: "POST", body: JSON.stringify({ treatment_id: treatmentId }) }),
   llmProfiles: () => studioFetch<LlmProfile[]>("/llm-profiles"),
   createLlmProfile: (body: Record<string, unknown>) => studioFetch<LlmProfile>("/llm-profiles", { method: "POST", body: JSON.stringify(body) }),
-  dashboard: () => studioFetch<Record<string, number>>("/dashboard"),
+  dashboard: () => studioFetch<Record<string, unknown>>("/dashboard"),
   assets: (assetType?: string) =>
     studioFetch<{ items: StudioAssetSummary[] }>(`/assets${assetType ? `?asset_type=${encodeURIComponent(assetType)}` : ""}`),
   asset: (id: string) => studioFetch<StudioAssetDetail>(`/assets/${id}`),
   versionPanels: (assetId: string, versionId: string) =>
     studioFetch<StudioVersionDetail>(`/assets/${assetId}/versions/${versionId}`),
   impacts: (assetId: string) => studioFetch<Array<{ affected: Array<{ consumer_id: string; action: string }> }>>(`/assets/${assetId}/impacts`),
-  campaigns: () => studioFetch<Array<{ id: string; name: string; status: string }>>("/campaigns"),
+  campaigns: () => studioFetch<StudioCampaignRow[]>("/campaigns"),
+  campaign: (id: string) => studioFetch<StudioCampaignRow>(`/campaigns/${id}`),
+  createCampaign: (body: { name: string; brief: Record<string, unknown>; budget_limit_fen?: number }) =>
+    studioFetch<StudioCampaignRow>("/campaigns", { method: "POST", body: JSON.stringify(body) }),
+  updateBrief: (campaignId: string, brief: Record<string, unknown>) =>
+    studioFetch<StudioCampaignRow>(`/campaigns/${campaignId}/brief`, { method: "PUT", body: JSON.stringify(brief) }),
+  workOrders: (campaignId?: string) =>
+    studioFetch<StudioWorkOrder[]>(`/assets/work-orders${campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : ""}`),
+  createWorkOrder: (body: Record<string, unknown>) =>
+    studioFetch<StudioWorkOrder>("/assets/work-orders", { method: "POST", body: JSON.stringify(body) }),
+  reuseCheck: (workOrderId: string) =>
+    studioFetch<StudioWorkOrder>(`/assets/work-orders/${workOrderId}/reuse-check`, { method: "POST" }),
+  confirmReuse: (workOrderId: string, assetVersionId: string) =>
+    studioFetch<StudioWorkOrder>(`/assets/work-orders/${workOrderId}/confirm-reuse?asset_version_id=${encodeURIComponent(assetVersionId)}`, { method: "POST" }),
+  validateProductAction: (body: { product_bible: Record<string, unknown>; action_id: string; state_from: string; state_to: string; physical_params?: Record<string, unknown> }) =>
+    studioFetch<ProductActionValidation>("/product-actions/validate", { method: "POST", body: JSON.stringify(body) }),
+  pilotReport: (campaignId: string) => studioFetch<PilotReport>(`/campaigns/${campaignId}/pilot-report`),
+  recordPilotEffort: (campaignId: string, body: { role: string; stage: string; minutes: number; note?: string }) =>
+    studioFetch<PilotEffortLog>(`/campaigns/${campaignId}/pilot-effort`, { method: "POST", body: JSON.stringify(body) }),
+  recordPilotEvaluation: (campaignId: string, body: { verdict: string; score: number; note?: string }) =>
+    studioFetch<PilotEvaluation>(`/campaigns/${campaignId}/pilot-evaluation`, { method: "POST", body: JSON.stringify(body) }),
   bibles: (bibleType: string) => studioFetch<Array<StudioBible>>(`/bibles?bible_type=${bibleType}`),
   brandProfile: () => studioFetch<Record<string, unknown>>("/brand-profile"),
-  approvals: () => studioFetch<Array<{ id: string; gate_code: string; status: string; artifact_version_id: string }>>("/approvals"),
+  approvals: () => studioFetch<StudioApprovalRow[]>("/approvals"),
   decide: (id: string, body: Record<string, unknown>) =>
     studioFetch(`/approvals/${id}/decisions`, { method: "POST", body: JSON.stringify(body) }),
   panelUrl: (panelId: string) => `${BASE}/panels/${panelId}/content`,
