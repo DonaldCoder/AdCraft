@@ -1,3 +1,4 @@
+import { useLocale, localeText } from "../../i18n/locale.tsx";
 import type { AgentAssetBrowserItem } from "../agent-canvas/assets/assetSelection.ts";
 import { StableMediaPreview } from "../../workflow/StableMediaPreview.tsx";
 
@@ -102,6 +103,9 @@ function AssetContactSheetCard({
   buttonRef: (assetId: string, button: HTMLButtonElement | null) => void;
   onSelect: (asset: AgentAssetBrowserItem, trigger: HTMLButtonElement) => void;
 }) {
+  const { locale } = useLocale();
+  const labels = locale === "zh-CN" ? localeText.zh.assetsPage : localeText.en.assetsPage;
+  const relatedCount = asset.relatedEntities?.length ?? 0;
   return (
     <button
       ref={(button) => buttonRef(asset.id, button)}
@@ -115,6 +119,11 @@ function AssetContactSheetCard({
       {asset.previewUrl
         ? <StableMediaPreview className="v2-asset-media" src={asset.previewUrl} alt={asset.displayName} loading="lazy" decoding="async" />
         : <span className="v2-asset-media is-empty">{asset.displayName.slice(0, 1).toUpperCase()}</span>}
+      {relatedCount > 0 ? (
+        <span className="v2-asset-entity-card-relation-badge">
+          {labels.linkedCount.replace("{count}", String(relatedCount))}
+        </span>
+      ) : null}
       <span className="v2-asset-entity-card-title">{asset.displayName}</span>
     </button>
   );

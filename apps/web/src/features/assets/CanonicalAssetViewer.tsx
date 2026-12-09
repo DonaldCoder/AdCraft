@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "../../icons.tsx";
-import type { AgentAssetBrowserItem } from "../agent-canvas/assets/assetSelection.ts";
+import { localeText, useLocale } from "../../i18n/locale.tsx";
+import type { AgentAssetBrowserItem, AgentAssetRelatedEntity } from "../agent-canvas/assets/assetSelection.ts";
 import { mediaAssetContentPath } from "../../workflow/mediaPreview.ts";
 import { StableMediaPreview } from "../../workflow/StableMediaPreview.tsx";
 import "./canonical-asset-viewer.css";
@@ -12,6 +13,7 @@ interface CanonicalAssetViewerProps {
   hasAssetNavigation: boolean;
   onPreviousAsset: () => void;
   onNextAsset: () => void;
+  onSelectRelatedAsset?: (related: AgentAssetRelatedEntity) => void;
   onClose: () => void;
 }
 
@@ -20,8 +22,12 @@ export function CanonicalAssetViewer({
   hasAssetNavigation,
   onPreviousAsset,
   onNextAsset,
+  onSelectRelatedAsset,
   onClose,
 }: CanonicalAssetViewerProps) {
+  const { locale } = useLocale();
+  const labels = locale === "zh-CN" ? localeText.zh.assetsPage : localeText.en.assetsPage;
+  const relatedEntities = item.relatedEntities ?? [];
   const viewerRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const source = item.projectAsset
@@ -63,7 +69,13 @@ export function CanonicalAssetViewer({
   return createPortal(
     <div className="v2-asset-viewer-backdrop">
       <button className="v2-asset-viewer-dismiss" type="button" aria-label="Dismiss asset viewer" onClick={onClose} />
-      <section className="v2-asset-viewer" role="dialog" aria-modal="true" aria-label={item.displayName} ref={viewerRef}>
+      <section
+        className={`v2-asset-viewer${relatedEntities.length ? " has-related" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={item.displayName}
+        ref={viewerRef}
+      >
         <button className="v2-asset-viewer-close" ref={closeButtonRef} type="button" aria-label="Close asset viewer" title="Close" onClick={onClose}><CloseIcon /></button>
         <div className="v2-asset-viewer-stage">
           {source
@@ -76,6 +88,37 @@ export function CanonicalAssetViewer({
             </>
           ) : null}
         </div>
+        {relatedEntities.length ? (
+          <div className="v2-asset-viewer-related" aria-label={labels.relatedAssets}>
+            <span className="v2-asset-viewer-related-label">{labels.relatedAssets}</span>
+            <div className="v2-asset-viewer-related-list">
+              {relatedEntities.map((related) => (
+                <button
+                  key={related.entityId}
+                  type="button"
+                  className="v2-asset-viewer-related-chip"
+                  onClick={() => onSelectRelatedAsset?.(related)}
+                >
+                  {related.previewUrl ? (
+                    <StableMediaPreview
+                      className="v2-asset-viewer-related-thumb"
+                      src={related.previewUrl}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  ) : null}
+                  <span className="v2-asset-viewer-related-meta">
+                    <strong>{related.displayName}</strong>
+                    <small>
+                      {labels.categories[related.libraryCategory]} · {labels.relations[related.relationKind]}
+                    </small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </section>
     </div>,
     document.body,

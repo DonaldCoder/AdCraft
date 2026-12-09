@@ -1184,20 +1184,50 @@ function normalizeV2AssetLibraryPreviewMember(value: unknown): V2AssetLibraryPre
   };
 }
 
+function normalizeV2AssetLibraryCategory(value: unknown): V2AssetLibraryEntitySummary["library_category"] {
+  const category = stringValue(value, "characters");
+  if (category === "scenes" || category === "products" || category === "props") return category;
+  return "characters";
+}
+
+function normalizeV2AssetLibraryRelatedEntities(value: unknown): NonNullable<V2AssetLibraryEntitySummary["related_entities"]> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const record = recordValue(entry);
+    if (!record) return [];
+    const entityId = stringValue(record.entity_id);
+    if (!entityId) return [];
+    const relationKind = stringValue(record.relation_kind);
+    const normalizedKind =
+      relationKind === "derived_from" || relationKind === "derived_child" || relationKind === "shared_workflow"
+        ? relationKind
+        : "shared_workflow";
+    return [{
+      entity_id: entityId,
+      display_name: stringValue(record.display_name, entityId),
+      entity_type: stringValue(record.entity_type, "prop"),
+      library_category: normalizeV2AssetLibraryCategory(record.library_category),
+      relation_kind: normalizedKind,
+      preview_url: stringOrNull(record.preview_url),
+    }];
+  });
+}
+
 function normalizeV2AssetLibraryEntitySummary(value: unknown): V2AssetLibraryEntitySummary {
   const record = recordValue(value) ?? {};
   const scope = stringValue(record.scope, "my");
-  const category = stringValue(record.library_category, "characters");
   return {
     entity_id: stringValue(record.entity_id),
     scope: scope === "recommended" ? "recommended" : "my",
     entity_type: stringValue(record.entity_type, "character"),
-    library_category: category === "scenes" || category === "props" ? category : "characters",
+    library_category: normalizeV2AssetLibraryCategory(record.library_category),
     display_name: stringValue(record.display_name, stringValue(record.entity_id, "Untitled asset")),
     description: stringOrNull(record.description),
     tags: stringArray(record.tags),
     is_favorite: typeof record.is_favorite === "boolean" ? record.is_favorite : false,
     status: stringOrNull(record.status),
+    derived_from_entity_id: stringOrNull(record.derived_from_entity_id),
+    related_entities: normalizeV2AssetLibraryRelatedEntities(record.related_entities),
     preview_member: normalizeV2AssetLibraryPreviewMember(record.preview_member),
     preview_url: stringOrNull(record.preview_url),
     member_count: numberValue(record.member_count),

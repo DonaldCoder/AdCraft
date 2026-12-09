@@ -626,9 +626,20 @@ export interface V2AddSlotReferenceRequest {
 
 export type V2AssetLibraryScope = "my" | "recommended";
 
-export type V2AssetLibraryCategory = "characters" | "scenes" | "props";
+export type V2AssetLibraryCategory = "characters" | "scenes" | "products" | "props";
 
-export type V2AssetLibraryEntityType = "character" | "scene" | "product" | string;
+export type V2AssetLibraryEntityType = "character" | "scene" | "product" | "prop" | string;
+
+export type V2AssetLibraryRelationKind = "derived_from" | "derived_child" | "shared_workflow";
+
+export interface V2AssetLibraryRelatedEntity {
+  entity_id: string;
+  display_name: string;
+  entity_type: V2AssetLibraryEntityType;
+  library_category: V2AssetLibraryCategory;
+  relation_kind: V2AssetLibraryRelationKind;
+  preview_url?: string | null;
+}
 
 export type V2AssetLibraryMemberSemanticType = string;
 
@@ -663,6 +674,8 @@ export interface V2AssetLibraryEntitySummary {
   tags: string[];
   is_favorite: boolean;
   status?: string | null;
+  derived_from_entity_id?: string | null;
+  related_entities?: V2AssetLibraryRelatedEntity[];
   preview_member?: V2AssetLibraryPreviewMember | null;
   preview_url?: string | null;
   member_count: number;
@@ -3340,7 +3353,7 @@ export interface ProjectAssetListResponseV2 {
   assets: ProjectAssetSummaryV2[];
 }
 
-export type AgentCanvasImageLibraryCategoryV2 = "character" | "scene" | "prop";
+export type AgentCanvasImageLibraryCategoryV2 = "character" | "scene" | "product" | "prop";
 
 export interface AgentCanvasImageLibraryListResponseV2 {
   items: Array<Record<string, unknown>>;

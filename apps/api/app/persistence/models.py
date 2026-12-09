@@ -467,7 +467,7 @@ class AssetEntityRow(Base):
             name="ck_asset_entities_type",
         ),
         CheckConstraint(
-            "library_category IN ('characters', 'scenes', 'props')",
+            "library_category IN ('characters', 'scenes', 'products', 'props')",
             name="ck_asset_entities_category",
         ),
         CheckConstraint("status IN ('active', 'trashed')", name="ck_asset_entities_status"),

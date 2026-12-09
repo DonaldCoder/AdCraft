@@ -6,10 +6,13 @@ import type {
   AgentCanvasAssetMediaTypeV2,
   ProjectAssetUploadResponseV2,
   ProjectAssetSummaryV2,
+  V2AssetLibraryCategory,
+  V2AssetLibraryRelationKind,
 } from "../../../types-v2.ts";
 import type {
   AgentAssetBrowserItem,
   AgentAssetMediaFilter,
+  AgentAssetRelatedEntity,
   AgentAssetScope,
 } from "./assetSelection.ts";
 import { toProjectAssetBrowserItem } from "./assetSelection.ts";
@@ -73,6 +76,49 @@ function stringList(value: unknown): string[] {
 }
 
 
+function libraryCategoryValue(value: unknown): V2AssetLibraryCategory | null {
+  const normalized = stringValue(value);
+  if (
+    normalized === "characters"
+    || normalized === "scenes"
+    || normalized === "products"
+    || normalized === "props"
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
+function relationKindValue(value: unknown): V2AssetLibraryRelationKind {
+  const normalized = stringValue(value);
+  if (
+    normalized === "derived_from"
+    || normalized === "derived_child"
+    || normalized === "shared_workflow"
+  ) {
+    return normalized;
+  }
+  return "shared_workflow";
+}
+
+function relatedEntitiesList(value: unknown): AgentAssetRelatedEntity[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const record = recordValue(entry);
+    if (!record) return [];
+    const entityId = stringValue(record.entity_id);
+    if (!entityId) return [];
+    return [{
+      entityId,
+      displayName: stringValue(record.display_name) ?? entityId,
+      entityType: stringValue(record.entity_type) ?? "prop",
+      libraryCategory: libraryCategoryValue(record.library_category) ?? "props",
+      relationKind: relationKindValue(record.relation_kind),
+      previewUrl: stringValue(record.preview_url),
+    }];
+  });
+}
+
 function libraryItem(
   scope: "my" | "recommended",
   value: LibraryRecord,
@@ -100,6 +146,10 @@ function libraryItem(
     mediaUrl: stringValue(previewMember?.public_url) ?? previewUrl,
     status: stringValue(value.status) === "unavailable" ? "unavailable" : "ready",
     tags: stringList(value.tags),
+    entityType: stringValue(value.entity_type),
+    libraryCategory: libraryCategoryValue(value.library_category),
+    derivedFromEntityId: stringValue(value.derived_from_entity_id),
+    relatedEntities: relatedEntitiesList(value.related_entities),
     identity: {
       source: scope,
       assetId,

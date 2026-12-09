@@ -10,6 +10,7 @@ import { AssetLoadingIndicator } from "./AssetLoadingIndicator";
 const emptyMessages = {
   characters: "No character assets yet",
   scenes: "No scene assets yet",
+  products: "No product assets yet",
   props: "No prop assets yet",
 } as const;
 

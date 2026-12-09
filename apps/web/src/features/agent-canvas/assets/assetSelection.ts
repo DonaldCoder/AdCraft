@@ -3,6 +3,8 @@ import type {
   AgentCanvasAssetMediaTypeV2,
   CanvasBindingSourceImageAssetWriteV2,
   ProjectAssetSummaryV2,
+  V2AssetLibraryCategory,
+  V2AssetLibraryRelationKind,
 } from "../../../types-v2.ts";
 
 export type AgentAssetScope = "project" | "my" | "recommended";
@@ -16,6 +18,15 @@ export interface AgentAssetStableIdentity {
   versionId: string | null;
 }
 
+export interface AgentAssetRelatedEntity {
+  entityId: string;
+  displayName: string;
+  entityType: string;
+  libraryCategory: V2AssetLibraryCategory;
+  relationKind: V2AssetLibraryRelationKind;
+  previewUrl: string | null;
+}
+
 export interface AgentAssetBrowserItem {
   id: string;
   assetId: string;
@@ -26,6 +37,10 @@ export interface AgentAssetBrowserItem {
   mediaUrl: string | null;
   status: "ready" | "unavailable";
   tags: string[];
+  entityType?: string | null;
+  libraryCategory?: V2AssetLibraryCategory | null;
+  derivedFromEntityId?: string | null;
+  relatedEntities?: AgentAssetRelatedEntity[];
   identity: AgentAssetStableIdentity;
   projectAsset: ProjectAssetSummaryV2 | null;
 }

@@ -19,7 +19,8 @@ import { nodeDraftExpectedRevision } from "./nodeDraftRevision.ts";
 function defaultLibraryCategory(node: CanvasNodeV2): AgentCanvasImageLibraryCategoryV2 {
   const role = node.creative_role.toLocaleLowerCase();
   if (role.includes("scene")) return "scene";
-  if (role.includes("product") || role.includes("prop")) return "prop";
+  if (role.includes("product")) return "product";
+  if (role.includes("prop")) return "prop";
   return "character";
 }
 

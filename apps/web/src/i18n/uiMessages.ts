@@ -376,6 +376,7 @@ export const uiMessages = {
   "No project assets yet": "暂无项目素材",
   "No character assets yet": "暂无角色素材",
   "No scene assets yet": "暂无场景素材",
+  "No product assets yet": "暂无产品素材",
   "No prop assets yet": "暂无道具素材",
   "No saved images": "暂无已保存图片",
   "No recommended images": "暂无推荐图片",

@@ -1012,6 +1012,23 @@
   color: rgba(255, 255, 255, 0.86);
 }
 
+.v2-asset-entity-card-relation-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(18, 21, 34, 0.76);
+  color: rgba(241, 242, 246, 0.94);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.2;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+
 .v2-asset-entity-card-title {
   position: absolute;
   right: 16px;

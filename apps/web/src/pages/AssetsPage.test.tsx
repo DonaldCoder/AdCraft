@@ -18,7 +18,14 @@ function imageLibraryItem(scope: "my" | "recommended", category: string) {
   return {
     entity_id: `${scope}-${category}-entity`,
     scope,
-    entity_type: category === "characters" ? "character" : category === "scenes" ? "scene" : "prop",
+    entity_type:
+      category === "characters"
+        ? "character"
+        : category === "scenes"
+          ? "scene"
+          : category === "products"
+            ? "product"
+            : "prop",
     library_category: category,
     display_name: `${scope} ${category}`,
     tags: [category],
@@ -75,6 +82,68 @@ describe("AssetsPage", () => {
     await waitFor(() => {
       expect(canonicalApi.listAgentCanvasMyAssets).toHaveBeenLastCalledWith("scenes");
     });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Products" }));
+    await waitFor(() => {
+      expect(canonicalApi.listAgentCanvasMyAssets).toHaveBeenLastCalledWith("products");
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Props" }));
+    await waitFor(() => {
+      expect(canonicalApi.listAgentCanvasMyAssets).toHaveBeenLastCalledWith("props");
+    });
+  });
+
+  it("navigates across separated Products and Props tabs via preserved related entities", async () => {
+    const productItem = {
+      ...imageLibraryItem("my", "products"),
+      entity_id: "ent-product-1",
+      display_name: "Hero Bottle",
+      related_entities: [
+        {
+          entity_id: "ent-prop-1",
+          display_name: "Glass Tray",
+          entity_type: "prop",
+          library_category: "props",
+          relation_kind: "shared_workflow",
+          preview_url: "/api/v2/assets/prop-thumb/content",
+        },
+      ],
+    };
+    const propItem = {
+      ...imageLibraryItem("my", "props"),
+      entity_id: "ent-prop-1",
+      display_name: "Glass Tray",
+      related_entities: [
+        {
+          entity_id: "ent-product-1",
+          display_name: "Hero Bottle",
+          entity_type: "product",
+          library_category: "products",
+          relation_kind: "shared_workflow",
+          preview_url: "/api/v2/assets/product-thumb/content",
+        },
+      ],
+    };
+    canonicalApi.listAgentCanvasMyAssets.mockImplementation(async (category: string) => {
+      if (category === "products") return { items: [productItem] };
+      if (category === "props") return { items: [propItem] };
+      return { items: [imageLibraryItem("my", category)] };
+    });
+
+    render(<AssetsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "Products" }));
+    const productCard = await screen.findByRole("button", { name: "Open asset Hero Bottle" });
+    expect(productCard.textContent).toContain("1 linked");
+
+    fireEvent.click(productCard);
+    await screen.findByRole("dialog", { name: "Hero Bottle" });
+    fireEvent.click(screen.getByRole("button", { name: /Glass Tray/i }));
+
+    await waitFor(() => {
+      expect(canonicalApi.listAgentCanvasMyAssets).toHaveBeenLastCalledWith("props");
+    });
+    await screen.findByRole("dialog", { name: "Glass Tray" });
   });
 
   it("loads Recommended Assets through the canonical API without catalog polling", async () => {

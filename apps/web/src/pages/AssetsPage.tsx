@@ -6,7 +6,7 @@ import { AssetContactSheet } from "../features/assets/AssetContactSheet.tsx";
 import { RecommendedCharacterGrid } from "../features/assets/RecommendedCharacterGrid.tsx";
 import { RecommendedSceneHologram } from "../features/assets/RecommendedSceneHologram.tsx";
 import { useAgentCanvasAssets } from "../features/agent-canvas/assets/useAgentCanvasAssets.ts";
-import type { AgentAssetBrowserItem } from "../features/agent-canvas/assets/assetSelection.ts";
+import type { AgentAssetBrowserItem, AgentAssetRelatedEntity } from "../features/agent-canvas/assets/assetSelection.ts";
 import type { V2AssetLibraryCategory } from "../types-v2.ts";
 import "./assets.css";
 import { useLocale, localeText } from "../i18n/locale.tsx";
@@ -20,6 +20,7 @@ const CanonicalAssetViewer = lazy(() => import("../features/assets/CanonicalAsse
 const ASSET_CATEGORIES: Array<{ id: V2AssetLibraryCategory; label: string }> = [
   { id: "characters", label: "Characters" },
   { id: "scenes", label: "Scenes" },
+  { id: "products", label: "Products" },
   { id: "props", label: "Props" },
 ];
 
@@ -30,6 +31,10 @@ export function AssetsPage() {
   const [category, setCategory] = useState<V2AssetLibraryCategory>("characters");
   const [search, setSearch] = useState("");
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
+  const [pendingRelatedAsset, setPendingRelatedAsset] = useState<{
+    entityId: string;
+    category: V2AssetLibraryCategory;
+  } | null>(null);
   const assetLibraryRef = useRef<HTMLElement | null>(null);
   const selectedCardRef = useRef<HTMLButtonElement | null>(null);
   const assetCardRefsRef = useRef(new Map<string, HTMLButtonElement>());
@@ -70,23 +75,48 @@ export function AssetsPage() {
   }, [displayedAssets, selectedAssetId]);
 
   useEffect(() => {
-    if (library.loading || !selectedAssetId || selectedAsset) return;
+    if (library.loading || !pendingRelatedAsset || category !== pendingRelatedAsset.category) return;
+    const match = displayedAssets.find((asset) => asset.identity.entityId === pendingRelatedAsset.entityId);
+    if (!match) return;
+    selectedCardRef.current = assetCardRefsRef.current.get(match.id) ?? null;
+    setSelectedAssetId(match.id);
+    setPendingRelatedAsset(null);
+  }, [category, displayedAssets, library.loading, pendingRelatedAsset]);
+
+  useEffect(() => {
+    if (library.loading || pendingRelatedAsset || !selectedAssetId || selectedAsset) return;
     closePreview({ restoreFocus: false });
-  }, [closePreview, library.loading, selectedAsset, selectedAssetId]);
+  }, [closePreview, library.loading, pendingRelatedAsset, selectedAsset, selectedAssetId]);
 
   function selectAsset(asset: AgentAssetBrowserItem, trigger: HTMLButtonElement) {
     selectedCardRef.current = trigger;
+    setPendingRelatedAsset(null);
     setSelectedAssetId(asset.id);
+  }
+
+  function openRelatedAsset(related: AgentAssetRelatedEntity) {
+    const directMatch = displayedAssets.find((asset) => asset.identity.entityId === related.entityId);
+    if (directMatch && related.libraryCategory === category) {
+      selectedCardRef.current = assetCardRefsRef.current.get(directMatch.id) ?? null;
+      setSelectedAssetId(directMatch.id);
+      return;
+    }
+    setSearch("");
+    setSelectedAssetId(null);
+    setPendingRelatedAsset({ entityId: related.entityId, category: related.libraryCategory });
+    setCategory(related.libraryCategory);
   }
 
   function changeScope(nextScope: AssetPageScope) {
     if (nextScope === scope) return;
+    setPendingRelatedAsset(null);
     closePreview({ restoreFocus: false });
     setScope(nextScope);
   }
 
   function changeCategory(nextCategory: V2AssetLibraryCategory) {
     if (nextCategory === category) return;
+    setPendingRelatedAsset(null);
     closePreview({ restoreFocus: false });
     setCategory(nextCategory);
   }
@@ -159,6 +189,7 @@ export function AssetsPage() {
             hasAssetNavigation={displayedAssets.length > 1}
             onPreviousAsset={() => navigateSelectedAsset(-1)}
             onNextAsset={() => navigateSelectedAsset(1)}
+            onSelectRelatedAsset={openRelatedAsset}
             onClose={closePreview}
           />
         </Suspense>

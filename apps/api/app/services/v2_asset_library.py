@@ -168,7 +168,7 @@ class V2AssetLibraryService:
 
 def _category_for_entity(entity_type: str, requested_category: str) -> str:
     expected = {
-        "product": "props",
+        "product": "products",
         "prop": "props",
         "character": "characters",
         "scene": "scenes",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import cast
 
@@ -38,6 +39,7 @@ from app.schemas.v2_asset_library import (
     AssetLibraryEntityDetailV2,
     AssetLibraryEntityPageV2,
     AssetLibraryEntitySummaryV2,
+    AssetLibraryRelationKindV2,
     AssetRecordCreate,
     AssetVersionCreate,
     AssetVersionMetadataV2,
@@ -252,6 +254,28 @@ class V2AssetLibraryRepository:
                     limit=limit,
                     cursor_values=cursor_values,
                 )
+        except V2PersistenceError:
+            raise
+        except SQLAlchemyError as error:
+            raise _persistence_error() from error
+
+    def list_related_entities(
+        self,
+        entity_ids: Sequence[str],
+        *,
+        scope: AssetEntityScopeV2 | None = None,
+        connection: Connection | None = None,
+    ) -> dict[str, tuple[tuple[AssetLibraryRelationKindV2, AssetLibraryEntitySummaryV2], ...]]:
+        """Resolve derived-from and shared-workflow relations for asset library entities."""
+
+        ordered_ids = tuple(dict.fromkeys(entity_ids))
+        if not ordered_ids:
+            return {}
+        if connection is not None:
+            return _list_related_entities(connection, ordered_ids, scope=scope)
+        try:
+            with self._database.engine.connect() as transaction:
+                return _list_related_entities(transaction, ordered_ids, scope=scope)
         except V2PersistenceError:
             raise
         except SQLAlchemyError as error:
@@ -1025,6 +1049,168 @@ def _list_entities(
         last = items[-1]
         next_cursor = _encode_cursor(last.updated_at, last.entity_id)
     return AssetLibraryEntityPageV2(items=items, next_cursor=next_cursor)
+
+
+def _list_related_entities(
+    connection: Connection,
+    entity_ids: tuple[str, ...],
+    *,
+    scope: AssetEntityScopeV2 | None,
+) -> dict[str, tuple[tuple[AssetLibraryRelationKindV2, AssetLibraryEntitySummaryV2], ...]]:
+    relations: dict[str, list[tuple[AssetLibraryRelationKindV2, str]]] = {
+        entity_id: [] for entity_id in entity_ids
+    }
+    related_id_pool: set[str] = set()
+
+    # 1. Direct parent (derived_from_entity_id)
+    parent_rows = (
+        connection.execute(
+            select(AssetEntityRow.entity_id, AssetEntityRow.derived_from_entity_id).where(
+                AssetEntityRow.entity_id.in_(entity_ids),
+                AssetEntityRow.derived_from_entity_id.is_not(None),
+            )
+        )
+        .mappings()
+        .all()
+    )
+    for row in parent_rows:
+        source_id = str(row["entity_id"])
+        parent_id = str(row["derived_from_entity_id"])
+        if parent_id != source_id:
+            relations[source_id].append(("derived_from", parent_id))
+            related_id_pool.add(parent_id)
+
+    # 2. Direct children (entities derived from any requested entity)
+    child_query = select(AssetEntityRow.entity_id, AssetEntityRow.derived_from_entity_id).where(
+        AssetEntityRow.derived_from_entity_id.in_(entity_ids),
+        AssetEntityRow.status == "active",
+    )
+    if scope is not None:
+        child_query = child_query.where(AssetEntityRow.scope == scope)
+    for row in connection.execute(child_query).mappings().all():
+        child_id = str(row["entity_id"])
+        parent_id = str(row["derived_from_entity_id"])
+        if child_id != parent_id and parent_id in relations:
+            relations[parent_id].append(("derived_child", child_id))
+            related_id_pool.add(child_id)
+
+    # 3. Shared workflow associations (via version source_workflow_id or active asset_bindings)
+    entity_workflows: dict[str, set[str]] = {entity_id: set() for entity_id in entity_ids}
+    all_workflows: set[str] = set()
+
+    version_wf_rows = (
+        connection.execute(
+            select(
+                AssetEntityMemberRow.entity_id,
+                AssetVersionRow.source_workflow_id,
+            )
+            .join(AssetVersionRow, AssetVersionRow.version_id == AssetEntityMemberRow.version_id)
+            .where(
+                AssetEntityMemberRow.entity_id.in_(entity_ids),
+                AssetVersionRow.source_workflow_id.is_not(None),
+            )
+        )
+        .mappings()
+        .all()
+    )
+    for row in version_wf_rows:
+        workflow_id = _optional_string(row["source_workflow_id"])
+        if workflow_id is not None:
+            entity_workflows[str(row["entity_id"])].add(workflow_id)
+            all_workflows.add(workflow_id)
+
+    binding_wf_rows = (
+        connection.execute(
+            select(AssetBindingRow.source_entity_id, AssetBindingRow.workflow_id).where(
+                AssetBindingRow.source_entity_id.in_(entity_ids),
+                AssetBindingRow.status == "active",
+            )
+        )
+        .mappings()
+        .all()
+    )
+    for row in binding_wf_rows:
+        source_id = _optional_string(row["source_entity_id"])
+        workflow_id = _optional_string(row["workflow_id"])
+        if source_id is not None and workflow_id is not None and source_id in entity_workflows:
+            entity_workflows[source_id].add(workflow_id)
+            all_workflows.add(workflow_id)
+
+    if all_workflows:
+        workflow_entities: dict[str, set[str]] = {wf_id: set() for wf_id in all_workflows}
+
+        peer_version_query = (
+            select(
+                AssetEntityMemberRow.entity_id,
+                AssetVersionRow.source_workflow_id,
+            )
+            .join(AssetVersionRow, AssetVersionRow.version_id == AssetEntityMemberRow.version_id)
+            .join(AssetEntityRow, AssetEntityRow.entity_id == AssetEntityMemberRow.entity_id)
+            .where(
+                AssetVersionRow.source_workflow_id.in_(all_workflows),
+                AssetEntityRow.status == "active",
+            )
+        )
+        if scope is not None:
+            peer_version_query = peer_version_query.where(AssetEntityRow.scope == scope)
+        for row in connection.execute(peer_version_query).mappings().all():
+            workflow_id = _optional_string(row["source_workflow_id"])
+            if workflow_id is not None and workflow_id in workflow_entities:
+                workflow_entities[workflow_id].add(str(row["entity_id"]))
+
+        peer_binding_query = (
+            select(AssetBindingRow.source_entity_id, AssetBindingRow.workflow_id)
+            .join(AssetEntityRow, AssetEntityRow.entity_id == AssetBindingRow.source_entity_id)
+            .where(
+                AssetBindingRow.workflow_id.in_(all_workflows),
+                AssetBindingRow.status == "active",
+                AssetBindingRow.source_entity_id.is_not(None),
+                AssetEntityRow.status == "active",
+            )
+        )
+        if scope is not None:
+            peer_binding_query = peer_binding_query.where(AssetEntityRow.scope == scope)
+        for row in connection.execute(peer_binding_query).mappings().all():
+            peer_id = _optional_string(row["source_entity_id"])
+            workflow_id = _optional_string(row["workflow_id"])
+            if peer_id is not None and workflow_id is not None and workflow_id in workflow_entities:
+                workflow_entities[workflow_id].add(peer_id)
+
+        for source_id, wf_ids in entity_workflows.items():
+            for wf_id in wf_ids:
+                for peer_id in sorted(workflow_entities.get(wf_id, ())):
+                    if peer_id != source_id:
+                        relations[source_id].append(("shared_workflow", peer_id))
+                        related_id_pool.add(peer_id)
+
+    if not related_id_pool:
+        return {entity_id: () for entity_id in entity_ids}
+
+    summary_query = _entity_select().where(
+        AssetEntityRow.entity_id.in_(related_id_pool),
+        AssetEntityRow.status == "active",
+    )
+    if scope is not None:
+        summary_query = summary_query.where(AssetEntityRow.scope == scope)
+    summaries = {
+        str(row["entity_id"]): _entity_summary_from_row(row)
+        for row in connection.execute(summary_query).mappings().all()
+    }
+
+    result: dict[str, tuple[tuple[AssetLibraryRelationKindV2, AssetLibraryEntitySummaryV2], ...]] = {}
+    for source_id in entity_ids:
+        seen: set[str] = set()
+        resolved: list[tuple[AssetLibraryRelationKindV2, AssetLibraryEntitySummaryV2]] = []
+        for relation_kind, target_id in relations[source_id]:
+            if target_id in seen:
+                continue
+            summary = summaries.get(target_id)
+            if summary is None:
+                continue
+            seen.add(target_id)
+            resolved.append((relation_kind, summary))
+        result[source_id] = tuple(resolved)
+    return result
 
 
 def _get_entity_row(connection: Connection, entity_id: str) -> RowMapping:

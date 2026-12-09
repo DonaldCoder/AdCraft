@@ -37,7 +37,13 @@ export const localeText = {
       brandTitle: "Brand Professional", brandDescription: "Build inside a living identity with a guided system for every campaign decision.",
       error: "Unable to create your project. Please choose a mode to try again.",
     },
-    assetsPage: { title: "Assets", my: "My Assets", recommended: "Recommended Assets", search: "Search assets", scope: "Asset library scope", category: "Asset category", loading: "Loading assets…", empty: "No assets found.", categories: { characters: "Characters", scenes: "Scenes", props: "Props" } },
+    assetsPage: {
+      title: "Assets", my: "My Assets", recommended: "Recommended Assets", search: "Search assets", scope: "Asset library scope", category: "Asset category", loading: "Loading assets…", empty: "No assets found.",
+      categories: { characters: "Characters", scenes: "Scenes", products: "Products", props: "Props" },
+      relatedAssets: "Related assets",
+      linkedCount: "{count} linked",
+      relations: { derived_from: "Derived from", derived_child: "Derived variant", shared_workflow: "Same project" },
+    },
   },
   zh: {
     home: "主页", projects: "项目", assets: "素材", trash: "回收站", tutorial: "教程", language: "English",
@@ -77,6 +83,12 @@ export const localeText = {
       brandTitle: "品牌专业", brandDescription: "在完整的品牌体系中，为每个广告决策建立清晰的创作路径。",
       error: "项目创建失败，请重新选择创作模式。",
     },
-    assetsPage: { title: "素材", my: "我的素材", recommended: "推荐素材", search: "搜索素材", scope: "素材库范围", category: "素材分类", loading: "正在加载素材…", empty: "未找到素材。", categories: { characters: "角色", scenes: "场景", props: "道具" } },
+    assetsPage: {
+      title: "素材", my: "我的素材", recommended: "推荐素材", search: "搜索素材", scope: "素材库范围", category: "素材分类", loading: "正在加载素材…", empty: "未找到素材。",
+      categories: { characters: "角色", scenes: "场景", products: "产品", props: "道具" },
+      relatedAssets: "关联素材",
+      linkedCount: "关联 {count}",
+      relations: { derived_from: "来源素材", derived_child: "衍生素材", shared_workflow: "同项目关联" },
+    },
   },
 } as const;

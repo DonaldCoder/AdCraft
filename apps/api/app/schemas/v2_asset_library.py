@@ -11,8 +11,9 @@ from app.schemas.workflow_v2 import WorkflowV2, WorkflowV2Event, WorkflowV2Runti
 
 AssetLibraryScopeV2 = Literal["my", "recommended"]
 AssetEntityScopeV2 = Literal["user", "recommended"]
-AssetLibraryCategoryV2 = Literal["characters", "scenes", "props"]
+AssetLibraryCategoryV2 = Literal["characters", "scenes", "products", "props"]
 AssetEntityTypeV2 = Literal["product", "character", "scene", "prop", "generic"]
+AssetLibraryRelationKindV2 = Literal["derived_from", "derived_child", "shared_workflow"]
 AssetMediaTypeV2 = Literal["image", "video", "audio", "text"]
 AssetSourceTypeV2 = Literal["recommended", "upload", "generated", "derived"]
 AssetCatalogInstallStatusV2 = Literal[
@@ -340,6 +341,17 @@ class AssetLibraryMemberResponseV2(_AssetLibraryModel):
     sort_order: int = Field(ge=0)
 
 
+class AssetLibraryRelatedEntityV2(_AssetLibraryModel):
+    """Lightweight summary of a related reusable asset entity."""
+
+    entity_id: str = Field(min_length=1)
+    display_name: str = Field(min_length=1)
+    entity_type: AssetEntityTypeV2
+    library_category: AssetLibraryCategoryV2
+    relation_kind: AssetLibraryRelationKindV2
+    preview_url: str | None = None
+
+
 class AssetLibraryEntityResponseV2(_AssetLibraryModel):
     """Frontend-safe reusable asset entity summary."""
 
@@ -352,6 +364,8 @@ class AssetLibraryEntityResponseV2(_AssetLibraryModel):
     tags: tuple[str, ...] = ()
     is_favorite: bool
     status: AssetEntityStatusV2
+    derived_from_entity_id: str | None = None
+    related_entities: tuple[AssetLibraryRelatedEntityV2, ...] = ()
     preview_member: AssetLibraryMemberResponseV2 | None = None
     preview_url: str | None = None
     member_count: int = Field(ge=0)

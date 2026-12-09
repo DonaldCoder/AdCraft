@@ -3076,12 +3076,34 @@ def list_my_assets(
     category: Annotated[str | None, Query()] = None,
 ) -> ImageLibraryListResponseV2:
     items = runtime.assets.list_images(scope="my", category=category)
-    roles = obac.resolve_roles_for_objects(
-        "asset",
-        [item.asset_id for item in items],
-        current_user,
-    )
-    visible = [item for item in items if role_satisfies(roles.get(item.asset_id), "viewer")]
+    object_ids: list[str] = []
+    for item in items:
+        object_ids.append(item.entity_id)
+        if item.preview_member is not None:
+            object_ids.append(item.preview_member.asset_id)
+        for related in item.related_entities:
+            object_ids.append(related.entity_id)
+    roles = obac.resolve_roles_for_objects("asset", object_ids, current_user)
+
+    def _can_view_entity(entity_id: str, asset_id: str | None = None) -> bool:
+        return role_satisfies(roles.get(entity_id), "viewer") or (
+            asset_id is not None and role_satisfies(roles.get(asset_id), "viewer")
+        )
+
+    visible = []
+    for item in items:
+        preview_asset_id = item.preview_member.asset_id if item.preview_member is not None else None
+        if not _can_view_entity(item.entity_id, preview_asset_id):
+            continue
+        if item.related_entities:
+            visible_related = tuple(
+                related
+                for related in item.related_entities
+                if _can_view_entity(related.entity_id)
+            )
+            if len(visible_related) != len(item.related_entities):
+                item = item.model_copy(update={"related_entities": visible_related})
+        visible.append(item)
     return _image_library_response(visible)
 
 

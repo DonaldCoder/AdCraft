@@ -34,7 +34,10 @@ from app.schemas.v2_asset_library import (
     AssetLibraryCategoryV2,
     AssetLibraryEntityDetailV2,
     AssetLibraryEntityResponseV2,
+    AssetLibraryEntitySummaryV2,
     AssetLibraryMemberResponseV2,
+    AssetLibraryRelatedEntityV2,
+    AssetLibraryRelationKindV2,
     AssetRecordCreate,
     AssetVersionCreate,
     AssetVersionMetadataV2,
@@ -757,14 +760,36 @@ class AgentCanvasAssetService:
         category: str | None = None,
     ) -> tuple[AssetLibraryEntityResponseV2, ...]:
         library_category = _library_category(category) if category else None
+        entity_scope = "recommended" if scope == "recommended" else "user"
         page = self._assets.list_entities(
-            scope="recommended" if scope == "recommended" else "user",
+            scope=entity_scope,
             category=library_category,
             status="active",
             limit=100,
         )
+        related_map = self._assets.list_related_entities(
+            tuple(item.entity_id for item in page.items),
+            scope=entity_scope,
+        )
+        related_preview_urls: dict[str, str | None] = {}
+        for related_entries in related_map.values():
+            for _kind, related_summary in related_entries:
+                if related_summary.entity_id in related_preview_urls:
+                    continue
+                related_detail = self._assets.get_entity(related_summary.entity_id)
+                related_preview_urls[related_summary.entity_id] = _image_library_preview_url(
+                    related_detail,
+                    self._storage,
+                )
         return tuple(
-            _image_library_entity(self._assets.get_entity(item.entity_id), self._storage)
+            _image_library_entity(
+                self._assets.get_entity(item.entity_id),
+                self._storage,
+                related_entities=_related_entity_responses(
+                    related_map.get(item.entity_id, ()),
+                    related_preview_urls,
+                ),
+            )
             for item in page.items
         )
 
@@ -797,7 +822,7 @@ class AgentCanvasAssetService:
                     stage="agent_canvas_asset_service",
                 )
             return existing
-        entity_type = "prop" if category == "prop" else category
+        entity_type = _entity_type_for_category(category)
         return self._assets.create_entity(
             AssetEntityCreate(
                 entity_id=entity_id,
@@ -811,7 +836,7 @@ class AgentCanvasAssetService:
                     member_id=f"member_{uuid4().hex}",
                     asset_id=asset_id,
                     version_id=version.version_id,
-                    semantic_type=f"{category}_main",
+                    semantic_type=f"{entity_type}_main",
                     is_primary=True,
                     is_default_reference=True,
                     sort_order=0,
@@ -821,7 +846,7 @@ class AgentCanvasAssetService:
 
     @staticmethod
     def library_category_for_entity_type(entity_type: str) -> str:
-        return "props" if entity_type == "product" else _library_category(entity_type)
+        return _library_category(entity_type)
 
     def delete_asset(self, asset_id: str) -> None:
         if self._workflows.asset_is_referenced(asset_id):
@@ -955,10 +980,10 @@ def _asset_summary(
     )
 
 
-def _image_library_entity(
+def _image_library_preview_url(
     detail: AssetLibraryEntityDetailV2,
     storage: StorageAdapter,
-) -> AssetLibraryEntityResponseV2:
+) -> str | None:
     members = tuple(
         _image_library_member(member, storage)
         for member in detail.members
@@ -981,6 +1006,44 @@ def _image_library_entity(
         if preview_version is not None
         else None
     )
+    if preview_key is not None and storage.file_exists(preview_key):
+        return f"/media/{preview_key}"
+    return preview.public_url if preview is not None else None
+
+
+def _related_entity_responses(
+    entries: tuple[tuple[AssetLibraryRelationKindV2, AssetLibraryEntitySummaryV2], ...],
+    preview_urls: Mapping[str, str | None],
+) -> tuple[AssetLibraryRelatedEntityV2, ...]:
+    return tuple(
+        AssetLibraryRelatedEntityV2(
+            entity_id=summary.entity_id,
+            display_name=summary.display_name,
+            entity_type=summary.entity_type,
+            library_category=summary.library_category,
+            relation_kind=relation_kind,
+            preview_url=preview_urls.get(summary.entity_id),
+        )
+        for relation_kind, summary in entries
+    )
+
+
+def _image_library_entity(
+    detail: AssetLibraryEntityDetailV2,
+    storage: StorageAdapter,
+    *,
+    related_entities: tuple[AssetLibraryRelatedEntityV2, ...] = (),
+) -> AssetLibraryEntityResponseV2:
+    members = tuple(
+        _image_library_member(member, storage)
+        for member in detail.members
+        if member.version is not None
+    )
+    preview = next(
+        (member for member in members if member.is_primary),
+        members[0] if members else None,
+    )
+    preview_url = _image_library_preview_url(detail, storage)
     return AssetLibraryEntityResponseV2(
         entity_id=detail.entity_id,
         scope=detail.scope,
@@ -991,14 +1054,10 @@ def _image_library_entity(
         tags=detail.tags,
         is_favorite=detail.is_favorite,
         status=detail.status,
+        derived_from_entity_id=detail.derived_from_entity_id,
+        related_entities=related_entities,
         preview_member=preview,
-        preview_url=(
-            f"/media/{preview_key}"
-            if preview_key is not None and storage.file_exists(preview_key)
-            else preview.public_url
-            if preview is not None
-            else None
-        ),
+        preview_url=preview_url,
         member_count=len(members),
     )
 
@@ -1216,13 +1275,35 @@ def _publication_object_error() -> V2PersistenceError:
     )
 
 
+def _entity_type_for_category(value: str) -> str:
+    entity_types = {
+        "character": "character",
+        "characters": "character",
+        "scene": "scene",
+        "scenes": "scene",
+        "product": "product",
+        "products": "product",
+        "prop": "prop",
+        "props": "prop",
+    }
+    try:
+        return entity_types[value]
+    except KeyError as error:
+        raise V2PersistenceError(
+            "asset_library_category_invalid",
+            "Image library category is invalid.",
+            stage="agent_canvas_asset_service",
+        ) from error
+
+
 def _library_category(value: str) -> AssetLibraryCategoryV2:
-    categories = {
+    categories: dict[str, AssetLibraryCategoryV2] = {
         "character": "characters",
         "characters": "characters",
         "scene": "scenes",
         "scenes": "scenes",
-        "product": "props",
+        "product": "products",
+        "products": "products",
         "prop": "props",
         "props": "props",
     }

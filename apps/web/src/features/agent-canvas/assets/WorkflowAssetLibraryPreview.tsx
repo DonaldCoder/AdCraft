@@ -124,7 +124,7 @@ export function WorkflowAssetLibraryPreview({ onCreateNode, canvasDropPosition }
             </fieldset>
             <fieldset className="workflow-asset-categories">
               <legend className="sr-only">{labels.category}</legend>
-              {(["characters", "scenes", "props"] as const).map(value => (
+              {(["characters", "scenes", "products", "props"] as const).map(value => (
                 <label key={value}>
                   <input type="radio" name={`${id}-category`} value={value}
                     checked={category === value} onChange={() => setCategory(value)} />

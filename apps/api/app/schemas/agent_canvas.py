@@ -60,7 +60,7 @@ ProjectAssetSourceTypeV2 = Literal[
     "library",
     "editing_export",
 ]
-ImageLibraryCategoryV2 = Literal["character", "scene", "prop"]
+ImageLibraryCategoryV2 = Literal["character", "scene", "product", "prop"]
 
 
 # Node metadata marking canvas nodes the user created; Agent journeys ignore them.
