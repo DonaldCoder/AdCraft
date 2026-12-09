@@ -20,8 +20,6 @@ from app.schemas.v2_persistence import PersistenceBootstrapFailure
 from app.services.persistence_bootstrap import PersistenceBootstrapService
 from app.persistence.asset_library_repository import V2AssetLibraryRepository
 from app.persistence.database import create_v2_database
-from app.studio.api import install_error_handlers as install_studio_error_handlers
-from app.studio.api import router as studio_router
 from app.services.v2_asset_catalog import V2AssetCatalogService
 from app.services.v2_asset_catalog_coordinator import V2AssetCatalogCoordinator
 from app.services.agent_canvas_execution_state import AgentCanvasExecutionStateMachine
@@ -72,8 +70,6 @@ def create_app(
         name="media",
     )
     application.add_exception_handler(V2PersistenceError, v2_persistence_exception_handler)
-    install_studio_error_handlers(application)
-    application.include_router(studio_router)
     application.include_router(api_v1_router, prefix="/api/v1")
     application.include_router(api_v2_router, prefix="/api/v2")
     application.include_router(internal_agent_router)

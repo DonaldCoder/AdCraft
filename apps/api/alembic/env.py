@@ -8,7 +8,6 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app.persistence.models import Base
-import app.studio.models  # noqa: F401  (register Studio tables)
 
 
 config = context.config
