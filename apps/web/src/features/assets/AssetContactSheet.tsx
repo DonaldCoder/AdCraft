@@ -124,7 +124,11 @@ function AssetContactSheetCard({
           {labels.linkedCount.replace("{count}", String(relatedCount))}
         </span>
       ) : null}
-      <span className="v2-asset-entity-card-title">{asset.displayName}</span>
+      <span className="v2-asset-entity-card-title">
+        {asset.brand && asset.brand !== asset.displayName
+          ? `${asset.brand} · ${asset.displayName}`
+          : asset.displayName}
+      </span>
     </button>
   );
 }

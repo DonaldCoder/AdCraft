@@ -36,6 +36,9 @@ import type {
   AssetOwnerResponseV2,
   AssetSpecialistChatRequestV2,
   AssetSpecialistChatResponseV2,
+  ProductAssetFromSkuRequestV2,
+  ProductSkuScrapeRequestV2,
+  ProductSkuScrapeResponseV2,
   CanvasBindingCreateRequestV2,
   CanvasBindingRestoreRequestV2,
   CanvasBindingMutationResponseV2,
@@ -1047,6 +1050,31 @@ export const v2Api = {
     request: AssetSpecialistChatRequestV2,
   ): Promise<AssetSpecialistChatResponseV2> {
     return requestV2<AssetSpecialistChatResponseV2>("/assets/specialist-chat", {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
+  },
+
+  scrapeProductSku(
+    request: ProductSkuScrapeRequestV2,
+  ): Promise<ProductSkuScrapeResponseV2> {
+    return requestV2<ProductSkuScrapeResponseV2>("/assets/products/scrape-sku", {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
+  },
+
+  uploadProductAsset(formData: FormData): Promise<Record<string, unknown>> {
+    return requestV2<Record<string, unknown>>("/assets/products/upload", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  createProductAssetFromSku(
+    request: ProductAssetFromSkuRequestV2,
+  ): Promise<Record<string, unknown>> {
+    return requestV2<Record<string, unknown>>("/assets/products/from-sku", {
       method: "POST",
       body: JSON.stringify(request),
     });

@@ -1,10 +1,11 @@
-import { Sparkles } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
 import { CatalogToolbar, CatalogFilterButton, CatalogSearch } from "../components/CatalogToolbar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PageHeader } from "../components/Layout.tsx";
 import { AssetContactSheet } from "../features/assets/AssetContactSheet.tsx";
 import { AssetSpecialistChatDrawer } from "../features/assets/AssetSpecialistChatDrawer.tsx";
+import { ProductAssetIngestModal } from "../features/assets/ProductAssetIngestModal.tsx";
 import { RecommendedCharacterGrid } from "../features/assets/RecommendedCharacterGrid.tsx";
 import { RecommendedSceneHologram } from "../features/assets/RecommendedSceneHologram.tsx";
 import { useAgentCanvasAssets } from "../features/agent-canvas/assets/useAgentCanvasAssets.ts";
@@ -61,6 +62,7 @@ export function AssetsPage() {
     category: V2AssetLibraryCategory;
   } | null>(null);
   const [activeChatRole, setActiveChatRole] = useState<AssetSpecialistRoleV2 | null>(null);
+  const [productIngestOpen, setProductIngestOpen] = useState(false);
   const [chatAssetContext, setChatAssetContext] = useState<AssetSpecialistChatContextV2 | null>(null);
   const [chatHistoryByRole, setChatHistoryByRole] = useState<
     Record<AssetSpecialistRoleV2, AssetSpecialistChatMessageV2[]>
@@ -204,6 +206,15 @@ export function AssetsPage() {
             <Sparkles size={15} aria-hidden="true" />
             <span>{labels.specialistChat.openButton[activeCategorySpecialistRole]}</span>
           </button>
+        ) : category === "products" ? (
+          <button
+            type="button"
+            className="v2-asset-specialist-chat-trigger"
+            onClick={() => setProductIngestOpen(true)}
+          >
+            <Plus size={15} aria-hidden="true" />
+            <span>{labels.productIngest.openButton}</span>
+          </button>
         ) : null}
       </div>
       <div className="v2-asset-library-layout">
@@ -277,6 +288,17 @@ export function AssetsPage() {
           onClose={() => setActiveChatRole(null)}
         />
       ) : null}
+      <ProductAssetIngestModal
+        open={productIngestOpen}
+        onClose={() => setProductIngestOpen(false)}
+        onCreated={() => {
+          if (scope !== "my") {
+            setScope("my");
+          } else {
+            void library.retry();
+          }
+        }}
+      />
     </section>
   );
 }

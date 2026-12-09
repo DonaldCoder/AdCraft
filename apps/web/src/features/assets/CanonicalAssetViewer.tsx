@@ -103,6 +103,31 @@ export function CanonicalAssetViewer({
             </>
           ) : null}
         </div>
+        {item.brand || item.description || item.skuUrl ? (
+          <div className="v2-asset-viewer-product-meta" aria-label={item.displayName}>
+            <div className="v2-asset-viewer-product-meta-header">
+              <strong>{item.displayName}</strong>
+              {item.brand ? (
+                <span className="v2-asset-viewer-product-brand">
+                  {labels.productMeta.brand}: {item.brand}
+                </span>
+              ) : null}
+              {item.skuUrl ? (
+                <a
+                  className="v2-asset-viewer-product-sku"
+                  href={item.skuUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {labels.productMeta.skuLink}
+                </a>
+              ) : null}
+            </div>
+            {item.description ? (
+              <p className="v2-asset-viewer-product-description">{item.description}</p>
+            ) : null}
+          </div>
+        ) : null}
         {relatedEntities.length ? (
           <div className="v2-asset-viewer-related" aria-label={labels.relatedAssets}>
             <span className="v2-asset-viewer-related-label">{labels.relatedAssets}</span>

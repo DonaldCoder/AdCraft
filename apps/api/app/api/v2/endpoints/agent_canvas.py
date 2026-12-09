@@ -234,7 +234,10 @@ from app.schemas.agent_canvas_editing import (
     EditingExportRequestV2,
     EditingManifestV2,
 )
-from app.schemas.v2_asset_library import AssetLibraryEntityDetailV2
+from app.schemas.v2_asset_library import (
+    AssetLibraryEntityDetailV2,
+    AssetLibraryEntityResponseV2,
+)
 from app.schemas.workflow_v2_projects import (
     ProjectV2,
     ProjectV2ListResponse,
@@ -245,6 +248,14 @@ from app.services.asset_specialist_chat import (
     AssetSpecialistChatRequestV2,
     AssetSpecialistChatResponseV2,
     run_asset_specialist_chat,
+)
+from app.services.product_asset_ingestion import (
+    ProductAssetFromSkuRequestV2,
+    ProductAssetIngestionError,
+    ProductSkuScrapeRequestV2,
+    ProductSkuScrapeResponseV2,
+    download_remote_product_image,
+    scrape_product_from_sku_url,
 )
 from app.services.agent_canvas_assets import (
     AgentCanvasAssetService,
@@ -3130,6 +3141,102 @@ def asset_specialist_chat(
         raise _http_error(error.code, error.status_code, str(error)) from error
 
 
+@router.post("/assets/products/scrape-sku", response_model=ProductSkuScrapeResponseV2)
+def scrape_product_sku(
+    request: ProductSkuScrapeRequestV2,
+    _current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+) -> ProductSkuScrapeResponseV2:
+    try:
+        return scrape_product_from_sku_url(request.url)
+    except ProductAssetIngestionError as error:
+        raise _http_error(error.code, error.status_code, str(error)) from error
+
+
+@router.post(
+    "/assets/products/upload",
+    response_model=AssetLibraryEntityResponseV2,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_product_asset(
+    runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    obac: Annotated[ObacService, Depends(get_obac_service)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+    front_image: Annotated[UploadFile, File(...)],
+    brand: Annotated[str, Form(...)],
+    description: Annotated[str, Form(...)],
+    display_name: Annotated[str | None, Form()] = None,
+    tags: Annotated[str | None, Form()] = None,
+) -> AssetLibraryEntityResponseV2:
+    content = await front_image.read()
+    parsed_tags = _parse_product_tags_form(tags)
+    try:
+        created = runtime.assets.create_product_library_entity(
+            brand=brand,
+            description=description,
+            display_name=display_name,
+            filename=front_image.filename or "product-front.png",
+            mime_type=front_image.content_type or "application/octet-stream",
+            content=content,
+            ingest_mode="upload",
+            tags=parsed_tags,
+        )
+    except V2PersistenceError as error:
+        raise _persistence_http_error(error) from error
+    if created.preview_member is not None:
+        obac.grant_owner_if_unowned("asset", created.preview_member.asset_id, current_user)
+    obac.grant_owner_if_unowned("asset", created.entity_id, current_user)
+    return created
+
+
+@router.post(
+    "/assets/products/from-sku",
+    response_model=AssetLibraryEntityResponseV2,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_product_asset_from_sku(
+    request: ProductAssetFromSkuRequestV2,
+    runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    obac: Annotated[ObacService, Depends(get_obac_service)],
+    current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+) -> AssetLibraryEntityResponseV2:
+    try:
+        downloaded = download_remote_product_image(request.front_image_url)
+    except ProductAssetIngestionError as error:
+        raise _http_error(error.code, error.status_code, str(error)) from error
+    try:
+        created = runtime.assets.create_product_library_entity(
+            brand=request.brand,
+            description=request.description,
+            display_name=request.display_name,
+            filename=downloaded.filename,
+            mime_type=downloaded.mime_type,
+            content=downloaded.content,
+            sku_url=request.sku_url,
+            ingest_mode="sku_url",
+            tags=request.tags,
+        )
+    except V2PersistenceError as error:
+        raise _persistence_http_error(error) from error
+    if created.preview_member is not None:
+        obac.grant_owner_if_unowned("asset", created.preview_member.asset_id, current_user)
+    obac.grant_owner_if_unowned("asset", created.entity_id, current_user)
+    return created
+
+
+def _parse_product_tags_form(raw: str | None) -> tuple[str, ...]:
+    if not raw or not raw.strip():
+        return ()
+    stripped = raw.strip()
+    if stripped.startswith("["):
+        try:
+            loaded = json.loads(stripped)
+            if isinstance(loaded, list):
+                return tuple(str(item).strip() for item in loaded if str(item).strip())
+        except json.JSONDecodeError:
+            pass
+    return tuple(part.strip() for part in stripped.split(",") if part.strip())
+
+
 @router.get("/assets/{asset_id}/preview")
 @router.get("/assets/{asset_id}/poster")
 def get_asset_rendition(
@@ -4703,6 +4810,8 @@ def _persistence_http_error(error: V2PersistenceError) -> HTTPException:
         "provider_inputs_unsupported": 409,
         "asset_media_incompatible": 422,
         "asset_library_media_incompatible": 422,
+        "product_brand_required": 422,
+        "product_description_required": 422,
         "invalid_semantic_role": 422,
         "semantic_role_node_type_mismatch": 422,
         "invalid_role_content": 422,

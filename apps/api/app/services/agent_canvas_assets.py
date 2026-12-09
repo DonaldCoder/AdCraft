@@ -844,6 +844,116 @@ class AgentCanvasAssetService:
             ),
         )
 
+    def create_product_library_entity(
+        self,
+        *,
+        brand: str,
+        description: str,
+        filename: str,
+        mime_type: str,
+        content: bytes,
+        display_name: str | None = None,
+        sku_url: str | None = None,
+        ingest_mode: str = "upload",
+        tags: tuple[str, ...] = (),
+    ) -> AssetLibraryEntityResponseV2:
+        """Store a product front image and create a reusable product library entity."""
+
+        clean_brand = brand.strip()
+        clean_description = description.strip()
+        if not clean_brand:
+            raise V2PersistenceError(
+                "product_brand_required",
+                "Product brand is required.",
+                stage="agent_canvas_asset_service",
+            )
+        if not clean_description:
+            raise V2PersistenceError(
+                "product_description_required",
+                "Product description is required.",
+                stage="agent_canvas_asset_service",
+            )
+        clean_display_name = (display_name or "").strip() or clean_brand
+        idempotency_key = f"product_{uuid4().hex}"
+        _validate_upload("image", mime_type, content, idempotency_key)
+
+        asset_id = f"asset_{uuid4().hex}"
+        version_id = f"version_{asset_id}"
+        checksum = hashlib.sha256(content).hexdigest()
+        extension = _extension(filename, mime_type)
+        staging = self._data_dir / "v2" / "staging" / f"{uuid4().hex}.{extension}.upload"
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        staging.write_bytes(content)
+        storage_key = self._storage.content_storage_key(checksum, extension)
+
+        version_metadata: dict[str, object] = {
+            "display_name": clean_display_name,
+            "original_filename": Path(filename).name,
+            "source_type": "upload",
+            "source_semantic_role": "product_main",
+            "brand": clean_brand,
+            "ingest_mode": ingest_mode,
+        }
+        if sku_url:
+            version_metadata["sku_url"] = sku_url.strip()
+
+        version = self._publish_asset_version(
+            AssetRecordCreate(
+                asset_id=asset_id,
+                media_type="image",
+                source_type="upload",
+                display_name=clean_display_name,
+            ),
+            AssetVersionCreate(
+                version_id=version_id,
+                asset_id=asset_id,
+                storage_key=storage_key,
+                sha256=checksum,
+                size_bytes=len(content),
+                mime_type=mime_type,
+                metadata=version_metadata,
+            ),
+            staging=staging,
+            extension=extension,
+        )
+        self._notify_version_published(version)
+
+        entity_metadata: dict[str, object] = {
+            "brand": clean_brand,
+            "ingest_mode": ingest_mode,
+        }
+        if sku_url and sku_url.strip():
+            entity_metadata["sku_url"] = sku_url.strip()
+
+        normalized_tags = tuple(
+            dict.fromkeys(tag.strip() for tag in tags if tag and tag.strip())
+        )
+        entity_id = f"entity_{uuid4().hex}"
+        detail = self._assets.create_entity(
+            AssetEntityCreate(
+                entity_id=entity_id,
+                scope="user",
+                entity_type="product",
+                library_category="products",
+                display_name=clean_display_name,
+                description=clean_description,
+                tags=normalized_tags,
+                metadata=entity_metadata,
+            ),
+            members=(
+                AssetEntityMemberCreate(
+                    member_id=f"member_{uuid4().hex}",
+                    asset_id=asset_id,
+                    version_id=version.version_id,
+                    semantic_type="product_main",
+                    is_primary=True,
+                    is_default_reference=True,
+                    sort_order=0,
+                ),
+            ),
+        )
+        return _image_library_entity(detail, self._storage)
+
     @staticmethod
     def library_category_for_entity_type(entity_type: str) -> str:
         return _library_category(entity_type)
@@ -1052,6 +1162,7 @@ def _image_library_entity(
         display_name=detail.display_name,
         description=detail.description,
         tags=detail.tags,
+        metadata=detail.metadata,
         is_favorite=detail.is_favorite,
         status=detail.status,
         derived_from_entity_id=detail.derived_from_entity_id,

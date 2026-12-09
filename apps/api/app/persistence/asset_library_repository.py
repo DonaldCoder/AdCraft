@@ -293,6 +293,8 @@ class V2AssetLibraryRepository:
             return self.get_entity(entity_id)
         if "tags" in values:
             values["tags_json"] = _json(values.pop("tags"))
+        if "metadata" in values:
+            values["metadata_json"] = _json(values.pop("metadata"))
         values["updated_at"] = _utc_now()
         try:
             with self._database.engine.begin() as connection:
@@ -866,6 +868,7 @@ class V2AssetLibraryRepository:
                 display_name=entity.display_name,
                 description=entity.description,
                 tags_json=_json(entity.tags),
+                metadata_json=_json(entity.metadata),
                 is_favorite=entity.is_favorite,
                 catalog_id=entity.catalog_id,
                 derived_from_entity_id=entity.derived_from_entity_id,
@@ -1374,6 +1377,7 @@ def _entity_select():
         AssetEntityRow.display_name,
         AssetEntityRow.description,
         AssetEntityRow.tags_json,
+        AssetEntityRow.metadata_json,
         AssetEntityRow.is_favorite,
         AssetEntityRow.catalog_id,
         AssetEntityRow.derived_from_entity_id,
@@ -1486,6 +1490,7 @@ def _entity_summary_from_row(row: RowMapping) -> AssetLibraryEntitySummaryV2:
         display_name=str(row["display_name"]),
         description=str(row["description"]),
         tags=tuple(_json_list(str(row["tags_json"]))),
+        metadata=_json_object(str(row["metadata_json"] or "{}")),
         is_favorite=bool(row["is_favorite"]),
         status=cast(AssetEntityStatusV2, str(row["status"])),
         catalog_id=_optional_string(row["catalog_id"]),

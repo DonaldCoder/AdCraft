@@ -129,6 +129,7 @@ class AssetEntityCreate(_AssetLibraryModel):
     display_name: str = Field(min_length=1)
     description: str = ""
     tags: tuple[str, ...] = ()
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
     is_favorite: bool = False
     catalog_id: str | None = None
     derived_from_entity_id: str | None = None
@@ -176,6 +177,7 @@ class AssetLibraryEntitySummaryV2(_AssetLibraryModel):
     display_name: str = Field(min_length=1)
     description: str
     tags: tuple[str, ...] = ()
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
     is_favorite: bool
     status: AssetEntityStatusV2
     catalog_id: str | None = None
@@ -232,6 +234,7 @@ class UpdateAssetLibraryEntityRequestV2(_AssetLibraryModel):
     display_name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     tags: tuple[str, ...] | None = None
+    metadata: dict[str, JsonValue] | None = None
     is_favorite: bool | None = None
 
 
@@ -362,6 +365,7 @@ class AssetLibraryEntityResponseV2(_AssetLibraryModel):
     display_name: str = Field(min_length=1)
     description: str
     tags: tuple[str, ...] = ()
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
     is_favorite: bool
     status: AssetEntityStatusV2
     derived_from_entity_id: str | None = None

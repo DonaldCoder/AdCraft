@@ -9,6 +9,9 @@ const canonicalApi = vi.hoisted(() => ({
   listAgentCanvasMyAssets: vi.fn(),
   listAgentCanvasRecommendedAssets: vi.fn(),
   sendAssetSpecialistChat: vi.fn(),
+  scrapeProductSku: vi.fn(),
+  uploadProductAsset: vi.fn(),
+  createProductAssetFromSku: vi.fn(),
 }));
 
 vi.mock("../api/agentCanvasApi.ts", () => ({
@@ -364,6 +367,115 @@ describe("AssetsPage", () => {
     expect(styles).toContain("@keyframes hologram-scene-enter-forward");
     expect(styles).toMatch(/hologram-scene-exit-forward[\s\S]*translateX\(-/);
     expect(styles).toMatch(/hologram-scene-enter-forward[\s\S]*translateX\(/);
+  });
+
+  it("supports uploading a product asset with brand, description, and front image", async () => {
+    canonicalApi.uploadProductAsset.mockResolvedValue({ entity_id: "entity_prod_1" });
+    const createObjectUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:front-preview");
+    const revokeObjectUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    render(<AssetsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "Products" }));
+    const addBtn = await screen.findByRole("button", { name: "Add Product Asset" });
+    fireEvent.click(addBtn);
+
+    const dialog = await screen.findByRole("dialog", { name: "Add Product Asset" });
+    fireEvent.change(screen.getByLabelText(/Brand/), { target: { value: "AeroBrew" } });
+    fireEvent.change(screen.getByLabelText(/Product Description/), {
+      target: { value: "Portable 15-bar manual espresso maker." },
+    });
+
+    const fileInput = dialog.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(fileInput).toBeTruthy();
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "front.png", { type: "image/png" });
+    fireEvent.change(fileInput!, { target: { files: [file] } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Product" }));
+
+    await waitFor(() => {
+      expect(canonicalApi.uploadProductAsset).toHaveBeenCalledTimes(1);
+    });
+    const sentForm = canonicalApi.uploadProductAsset.mock.calls[0]?.[0] as FormData;
+    expect(sentForm.get("brand")).toBe("AeroBrew");
+    expect(sentForm.get("description")).toBe("Portable 15-bar manual espresso maker.");
+    expect(sentForm.get("front_image")).toBe(file);
+
+    createObjectUrlSpy.mockRestore();
+    revokeObjectUrlSpy.mockRestore();
+  });
+
+  it("supports fetching and saving a product asset from a SKU URL", async () => {
+    canonicalApi.scrapeProductSku.mockResolvedValue({
+      source_url: "https://shop.example.com/p/novabuds",
+      display_name: "NovaBuds Pro",
+      brand: "NovaAudio",
+      description: "ANC earbuds with 36h battery life.",
+      front_image_url: "https://cdn.example.com/novabuds-front.png",
+      candidate_image_urls: [
+        "https://cdn.example.com/novabuds-front.png",
+        "https://cdn.example.com/novabuds-case.png",
+      ],
+      warnings: [],
+    });
+    canonicalApi.createProductAssetFromSku.mockResolvedValue({ entity_id: "entity_prod_sku" });
+
+    render(<AssetsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "Products" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add Product Asset" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Import from SKU URL" }));
+
+    fireEvent.change(screen.getByLabelText("SKU URL"), {
+      target: { value: "https://shop.example.com/p/novabuds" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch Info" }));
+
+    await waitFor(() => {
+      expect(canonicalApi.scrapeProductSku).toHaveBeenCalledWith({
+        url: "https://shop.example.com/p/novabuds",
+      });
+    });
+    expect((screen.getByLabelText(/Brand/) as HTMLInputElement).value).toBe("NovaAudio");
+    expect((screen.getByLabelText(/Product Description/) as HTMLTextAreaElement).value).toBe(
+      "ANC earbuds with 36h battery life.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Product" }));
+    await waitFor(() => {
+      expect(canonicalApi.createProductAssetFromSku).toHaveBeenCalledWith({
+        sku_url: "https://shop.example.com/p/novabuds",
+        brand: "NovaAudio",
+        display_name: "NovaBuds Pro",
+        description: "ANC earbuds with 36h battery life.",
+        front_image_url: "https://cdn.example.com/novabuds-front.png",
+      });
+    });
+  });
+
+  it("displays product brand, description, and SKU link in the asset viewer", async () => {
+    canonicalApi.listAgentCanvasMyAssets.mockResolvedValue({
+      items: [
+        {
+          ...imageLibraryItem("my", "products"),
+          display_name: "NovaBuds Pro",
+          description: "ANC earbuds with 36h battery life.",
+          metadata: {
+            brand: "NovaAudio",
+            sku_url: "https://shop.example.com/p/novabuds",
+            ingest_mode: "sku_url",
+          },
+        },
+      ],
+    });
+
+    render(<AssetsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "Products" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open asset NovaBuds Pro" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "NovaBuds Pro" });
+    expect(dialog.textContent).toContain("Brand: NovaAudio");
+    expect(dialog.textContent).toContain("ANC earbuds with 36h battery life.");
+    const link = dialog.querySelector<HTMLAnchorElement>('a[href="https://shop.example.com/p/novabuds"]');
+    expect(link).toBeTruthy();
   });
 
   it("does not retain retired standalone asset-library route dependencies", () => {

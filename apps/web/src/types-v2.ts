@@ -4261,3 +4261,26 @@ export interface CanvasEditingExportImportResponseV2 {
   events_cursor: number;
   replayed: boolean;
 }
+
+export interface ProductSkuScrapeRequestV2 {
+  url: string;
+}
+
+export interface ProductSkuScrapeResponseV2 {
+  source_url: string;
+  display_name: string;
+  brand: string;
+  description: string;
+  front_image_url: string | null;
+  candidate_image_urls: string[];
+  warnings: string[];
+}
+
+export interface ProductAssetFromSkuRequestV2 {
+  sku_url: string;
+  brand: string;
+  description: string;
+  front_image_url: string;
+  display_name?: string | null;
+  tags?: string[];
+}

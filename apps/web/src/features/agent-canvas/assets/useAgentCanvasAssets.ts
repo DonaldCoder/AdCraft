@@ -132,6 +132,11 @@ function libraryItem(
   if (!entityId || !assetId) return null;
 
   const displayName = stringValue(value.display_name) ?? entityId;
+  const description = stringValue(value.description);
+  const metadata = recordValue(value.metadata);
+  const brand = stringValue(metadata?.brand);
+  const skuUrl = stringValue(metadata?.sku_url);
+  const ingestMode = stringValue(metadata?.ingest_mode);
   const previewUrl =
     stringValue(value.preview_url)
     ?? stringValue(previewMember?.thumbnail_url)
@@ -142,6 +147,10 @@ function libraryItem(
     source: scope,
     mediaType: "image",
     displayName,
+    description,
+    brand,
+    skuUrl,
+    ingestMode,
     previewUrl,
     mediaUrl: stringValue(previewMember?.public_url) ?? previewUrl,
     status: stringValue(value.status) === "unavailable" ? "unavailable" : "ready",
@@ -300,7 +309,7 @@ export function useAgentCanvasAssets({
     return allItems.filter((item) => {
       if (mediaType !== "all" && item.mediaType !== mediaType) return false;
       if (!normalizedSearch) return true;
-      return [item.displayName, item.assetId, ...item.tags]
+      return [item.displayName, item.assetId, item.brand ?? "", item.description ?? "", ...item.tags]
         .some((value) => value.toLocaleLowerCase().includes(normalizedSearch));
     });
   }, [allItems, mediaType, search]);

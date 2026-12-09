@@ -481,6 +481,7 @@ class AssetEntityRow(Base):
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     tags_json: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     is_favorite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     catalog_id: Mapped[str | None] = mapped_column(
         ForeignKey("asset_catalogs.catalog_id"), nullable=True

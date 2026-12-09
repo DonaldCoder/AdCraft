@@ -33,6 +33,10 @@ export interface AgentAssetBrowserItem {
   source: AgentAssetScope;
   mediaType: AgentCanvasAssetMediaTypeV2;
   displayName: string;
+  description?: string | null;
+  brand?: string | null;
+  skuUrl?: string | null;
+  ingestMode?: string | null;
   previewUrl: string | null;
   mediaUrl: string | null;
   status: "ready" | "unavailable";
