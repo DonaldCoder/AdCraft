@@ -286,6 +286,42 @@
 
 .mode-launch-loading { position: fixed; inset: 0; z-index: 1000; background: #090909; color: #eee; }
 .mode-launch-recovery { position: fixed; z-index: 1001; bottom: 28px; left: 28px; color: #eee; }
+
+.mode-auto-launch-bar {
+  position: fixed;
+  z-index: 25;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.mode-auto-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(96, 165, 250, 0.5);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.34), rgba(109, 40, 217, 0.34));
+  backdrop-filter: blur(12px);
+  color: #eff6ff;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.mode-auto-launch-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: rgba(147, 197, 253, 0.8);
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.48), rgba(124, 58, 237, 0.48));
+}
+
+.mode-auto-launch-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .mode-selection.is-keyboard-launch { transition: none; }
 .mode-selection.is-keyboard-launch .mode-choice-panel { animation: none; }
 @media (prefers-reduced-motion: reduce) {

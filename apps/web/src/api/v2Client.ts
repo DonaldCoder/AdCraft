@@ -36,6 +36,8 @@ import type {
   AssetOwnerResponseV2,
   AssetSpecialistChatRequestV2,
   AssetSpecialistChatResponseV2,
+  AutoModeSessionV2,
+  AutoModeStartRequestV2,
   ProductAssetFromSkuRequestV2,
   ProductSkuScrapeRequestV2,
   ProductSkuScrapeResponseV2,
@@ -1078,6 +1080,56 @@ export const v2Api = {
       method: "POST",
       body: JSON.stringify(request),
     });
+  },
+
+  getAutoModeStatus(workflowId: string): Promise<AutoModeSessionV2> {
+    return requestV2<AutoModeSessionV2>(
+      `/workflows/${encodeURIComponent(workflowId)}/auto-mode`,
+    );
+  },
+
+  startAutoMode(
+    workflowId: string,
+    request: AutoModeStartRequestV2,
+  ): Promise<AutoModeSessionV2> {
+    return requestV2<AutoModeSessionV2>(
+      `/workflows/${encodeURIComponent(workflowId)}/auto-mode/start`,
+      {
+        method: "POST",
+        body: JSON.stringify(request),
+      },
+    );
+  },
+
+  tickAutoMode(workflowId: string): Promise<AutoModeSessionV2> {
+    return requestV2<AutoModeSessionV2>(
+      `/workflows/${encodeURIComponent(workflowId)}/auto-mode/tick`,
+      { method: "POST" },
+    );
+  },
+
+  pauseAutoMode(workflowId: string, reason?: string): Promise<AutoModeSessionV2> {
+    return requestV2<AutoModeSessionV2>(
+      `/workflows/${encodeURIComponent(workflowId)}/auto-mode/pause`,
+      {
+        method: "POST",
+        body: JSON.stringify(reason ? { reason } : {}),
+      },
+    );
+  },
+
+  resumeAutoMode(workflowId: string): Promise<AutoModeSessionV2> {
+    return requestV2<AutoModeSessionV2>(
+      `/workflows/${encodeURIComponent(workflowId)}/auto-mode/resume`,
+      { method: "POST" },
+    );
+  },
+
+  retryAutoMode(workflowId: string): Promise<AutoModeSessionV2> {
+    return requestV2<AutoModeSessionV2>(
+      `/workflows/${encodeURIComponent(workflowId)}/auto-mode/retry`,
+      { method: "POST" },
+    );
   },
 
   agentCanvasCreativeSession(

@@ -104,6 +104,40 @@ class ProjectRow(Base):
     deleted_at: Mapped[str | None] = mapped_column(Text)
 
 
+class AgentCanvasAutoModeSessionRow(Base):
+    """Persisted end-to-end Auto Mode orchestration state per workflow."""
+
+    __tablename__ = "agent_canvas_auto_mode_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('idle', 'running', 'paused', 'failed', 'completed')",
+            name="ck_auto_mode_sessions_status",
+        ),
+    )
+
+    workflow_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="idle")
+    prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    product_entity_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    aspect_ratio: Mapped[str] = mapped_column(Text, nullable=False, default="9:16")
+    duration: Mapped[str] = mapped_column(Text, nullable=False, default="15s")
+    style_strategy: Mapped[str] = mapped_column(Text, nullable=False, default="cinematic")
+    response_locale: Mapped[str] = mapped_column(Text, nullable=False, default="zh-CN")
+    current_milestone: Mapped[str] = mapped_column(Text, nullable=False, default="script")
+    completed_milestones_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    decision_log_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    last_error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    failed_node_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    export_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    export_asset_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    export_version_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    export_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class ProjectDeletionReceiptRow(Base):
     """Deletion tombstone and recoverable cleanup intent; never references deleted rows."""
 

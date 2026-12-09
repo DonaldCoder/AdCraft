@@ -4284,3 +4284,58 @@ export interface ProductAssetFromSkuRequestV2 {
   display_name?: string | null;
   tags?: string[];
 }
+
+export type AutoModeStatusV2 = "idle" | "running" | "paused" | "failed" | "completed";
+export type AutoModeMilestoneV2 =
+  | "script"
+  | "assets"
+  | "storyboard"
+  | "videos"
+  | "edit"
+  | "export"
+  | "completed";
+export type AutoModeAspectRatioV2 = "9:16" | "16:9";
+export type AutoModeDurationV2 = "15s" | "30s";
+export type AutoModeStyleStrategyV2 = "cinematic" | "fast_social" | "minimal_luxury";
+
+export interface AutoModeDecisionEntryV2 {
+  id: string;
+  milestone: AutoModeMilestoneV2;
+  stage: string;
+  summary: string;
+  detail: string;
+  created_at: string;
+}
+
+export interface AutoModeStartRequestV2 {
+  prompt: string;
+  product_entity_id?: string | null;
+  aspect_ratio?: AutoModeAspectRatioV2;
+  duration?: AutoModeDurationV2;
+  style_strategy?: AutoModeStyleStrategyV2;
+  response_locale?: "zh-CN" | "en";
+}
+
+export interface AutoModeSessionV2 {
+  workflow_id: string;
+  status: AutoModeStatusV2;
+  prompt: string;
+  product_entity_id: string | null;
+  aspect_ratio: AutoModeAspectRatioV2;
+  duration: AutoModeDurationV2;
+  style_strategy: AutoModeStyleStrategyV2;
+  response_locale: "zh-CN" | "en";
+  current_milestone: AutoModeMilestoneV2;
+  completed_milestones: AutoModeMilestoneV2[];
+  decision_log: AutoModeDecisionEntryV2[];
+  last_error_code: string | null;
+  last_error_message: string | null;
+  failed_node_id: string | null;
+  export_id: string | null;
+  export_asset_id: string | null;
+  export_version_id: string | null;
+  export_url: string | null;
+  retry_count: number;
+  created_at: string;
+  updated_at: string;
+}

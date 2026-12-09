@@ -3,6 +3,7 @@ import { ConnectionEffectContext } from "./canvas/connection-effects/connectionE
 import { canvasConnectionColor } from "./canvas/connection-effects/connectionColor.ts";
 import { PrimaryNavigation } from "../../components/Layout";
 import { WorkflowAssetLibraryPreview } from "./assets/WorkflowAssetLibraryPreview";
+import { AutoModeCanvasOverlay } from "./auto-mode/AutoModeCanvasOverlay";
 import { ResizableBrandPanel } from "./brand/ResizableBrandPanel";
 import { useToolbarHover } from "./useToolbarHover";
 import { useModeLaunch } from "../mode-selection/ModeLaunchContext";
@@ -1920,6 +1921,7 @@ export function AgentCanvasPage() {
         ) : null}
       </div>
 
+      <AutoModeCanvasOverlay workflowId={workflow.workflow_id} />
       <Suspense fallback={null}>
         <AgentCanvasChatPanel
           workflow={workflow}

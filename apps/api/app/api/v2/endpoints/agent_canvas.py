@@ -284,6 +284,12 @@ from app.services.agent_canvas_accepted_background import (
     AcceptedBackgroundWork,
     AgentCanvasAcceptedBackgroundRunner,
 )
+from app.services.agent_canvas_auto_mode import (
+    AgentCanvasAutoModeService,
+    AutoModePauseRequestV2,
+    AutoModeSessionV2,
+    AutoModeStartRequestV2,
+)
 from app.services.agent_canvas_auto_run import AgentCanvasAutoRunDispatcher
 from app.services.agent_canvas_composition_renderer import (
     AgentCanvasCompositionRenderer,
@@ -606,6 +612,7 @@ class AgentCanvasRuntime:
     continuation_worker: AgentCanvasContinuationWorker
     execution_settings: AgentCanvasExecutionSettingsService
     auto_run_dispatcher: AgentCanvasAutoRunDispatcher
+    auto_mode: AgentCanvasAutoModeService
     working_documents: AgentWorkingDocumentService
     accepted_background: AgentCanvasAcceptedBackgroundRunner
     presentation_streams: PresentationStreamRepository
@@ -2183,6 +2190,7 @@ def create_agent_canvas_runtime(
         continuation_worker=continuation_worker,
         execution_settings=execution_settings,
         auto_run_dispatcher=auto_run_dispatcher,
+        auto_mode=AgentCanvasAutoModeService(database),
         working_documents=working_documents,
         accepted_background=AgentCanvasAcceptedBackgroundRunner(),
         presentation_streams=presentation_streams,
@@ -3437,6 +3445,8 @@ def submit_chat_message(
 ) -> ChatTurnAcceptedV2:
     if not idempotency_key:
         raise _http_error("idempotency_key_required", 422, "Idempotency-Key is required.")
+    if runtime.auto_mode.get(workflow_id).status == "running":
+        runtime.auto_mode.pause(workflow_id, reason="用户在对话区插入了手动指示")
     try:
         accepted = runtime.conversations.submit_message(
             workflow_id,
@@ -4118,6 +4128,181 @@ def get_creative_session(
         return runtime.conversation_repository.get_guidance_session(workflow_id)
     except V2PersistenceError as error:
         raise _persistence_http_error(error) from error
+
+
+def _auto_mode_schedulers(
+    runtime: AgentCanvasRuntime,
+    background_tasks: BackgroundTasks,
+    workflow_id: str,
+):
+    def _schedule_turn(wf_id: str, turn_id: str) -> None:
+        stream_id = presentation_stream_id(wf_id, turn_id)
+        stream = runtime.presentation_publisher.create_assistant_stream(
+            workflow_id=wf_id,
+            turn_id=turn_id,
+            stream_id=stream_id,
+            generation_id=turn_id,
+            idempotency_key=f"assistant:{wf_id}:{turn_id}",
+        )
+        if stream is not None:
+            runtime.presentation_publisher.started(stream)
+        background_tasks.add_task(
+            runtime.accepted_background.run,
+            AcceptedBackgroundWork(
+                operation=AcceptedBackgroundOperation.CHAT_TURN_PROCESS,
+                workflow_id=wf_id,
+                resource_type=AcceptedBackgroundResourceType.TURN,
+                resource_id=turn_id,
+                callback=_process_agent_turn_and_resume,
+                args=(runtime, wf_id, turn_id),
+            ),
+        )
+
+    def _schedule_continuation() -> None:
+        background_tasks.add_task(
+            runtime.accepted_background.run,
+            AcceptedBackgroundWork(
+                operation=AcceptedBackgroundOperation.GUIDANCE_CONTINUATION_DRAIN,
+                workflow_id=workflow_id,
+                resource_type=AcceptedBackgroundResourceType.TURN,
+                resource_id=f"auto-mode:{workflow_id}",
+                callback=runtime.continuation_worker.run_once,
+            ),
+        )
+
+    def _schedule_export(export_id: str) -> None:
+        background_tasks.add_task(
+            runtime.accepted_background.run,
+            AcceptedBackgroundWork(
+                operation=AcceptedBackgroundOperation.EDITING_EXPORT_RESUME,
+                workflow_id=workflow_id,
+                resource_type=AcceptedBackgroundResourceType.EDITING_EXPORT,
+                resource_id=export_id,
+                callback=runtime.editing_exports.resume,
+                args=(export_id,),
+            ),
+        )
+
+    return _schedule_turn, _schedule_continuation, _schedule_export
+
+
+@router.get(
+    "/workflows/{workflow_id}/auto-mode",
+    response_model=AutoModeSessionV2,
+)
+def get_auto_mode_status(
+    workflow_id: str,
+    runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    _current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+) -> AutoModeSessionV2:
+    return runtime.auto_mode.get(workflow_id)
+
+
+@router.post(
+    "/workflows/{workflow_id}/auto-mode/start",
+    response_model=AutoModeSessionV2,
+)
+def start_auto_mode(
+    workflow_id: str,
+    request: AutoModeStartRequestV2,
+    background_tasks: BackgroundTasks,
+    runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    _current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+) -> AutoModeSessionV2:
+    schedule_turn, _schedule_cont, _schedule_exp = _auto_mode_schedulers(
+        runtime, background_tasks, workflow_id
+    )
+    try:
+        return runtime.auto_mode.start(
+            workflow_id,
+            request,
+            runtime=runtime,
+            schedule_turn=schedule_turn,
+        )
+    except V2PersistenceError as error:
+        raise _persistence_http_error(error) from error
+
+
+@router.post(
+    "/workflows/{workflow_id}/auto-mode/tick",
+    response_model=AutoModeSessionV2,
+)
+def tick_auto_mode(
+    workflow_id: str,
+    background_tasks: BackgroundTasks,
+    runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    _current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+) -> AutoModeSessionV2:
+    schedule_turn, schedule_cont, schedule_exp = _auto_mode_schedulers(
+        runtime, background_tasks, workflow_id
+    )
+    return runtime.auto_mode.tick(
+        workflow_id,
+        runtime=runtime,
+        schedule_turn=schedule_turn,
+        schedule_continuation=schedule_cont,
+        schedule_export=schedule_exp,
+    )
+
+
+@router.post(
+    "/workflows/{workflow_id}/auto-mode/pause",
+    response_model=AutoModeSessionV2,
+)
+def pause_auto_mode(
+    workflow_id: str,
+    runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    _current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+    request: AutoModePauseRequestV2 | None = None,
+) -> AutoModeSessionV2:
+    return runtime.auto_mode.pause(
+        workflow_id,
+        reason=request.reason if request is not None else None,
+    )
+
+
+@router.post(
+    "/workflows/{workflow_id}/auto-mode/resume",
+    response_model=AutoModeSessionV2,
+)
+def resume_auto_mode(
+    workflow_id: str,
+    background_tasks: BackgroundTasks,
+    runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    _current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+) -> AutoModeSessionV2:
+    schedule_turn, schedule_cont, schedule_exp = _auto_mode_schedulers(
+        runtime, background_tasks, workflow_id
+    )
+    return runtime.auto_mode.resume(
+        workflow_id,
+        runtime=runtime,
+        schedule_turn=schedule_turn,
+        schedule_continuation=schedule_cont,
+        schedule_export=schedule_exp,
+    )
+
+
+@router.post(
+    "/workflows/{workflow_id}/auto-mode/retry",
+    response_model=AutoModeSessionV2,
+)
+def retry_auto_mode(
+    workflow_id: str,
+    background_tasks: BackgroundTasks,
+    runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    _current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+) -> AutoModeSessionV2:
+    schedule_turn, schedule_cont, schedule_exp = _auto_mode_schedulers(
+        runtime, background_tasks, workflow_id
+    )
+    return runtime.auto_mode.retry(
+        workflow_id,
+        runtime=runtime,
+        schedule_turn=schedule_turn,
+        schedule_continuation=schedule_cont,
+        schedule_export=schedule_exp,
+    )
 
 
 @router.post(
