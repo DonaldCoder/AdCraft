@@ -1,0 +1,32 @@
+.auto-proto-root {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Inter, system-ui, sans-serif;
+  background: radial-gradient(circle at 18% 12%, rgba(79, 124, 255, 0.16), transparent 42%),
+    radial-gradient(circle at 82% 88%, rgba(124, 92, 255, 0.14), transparent 44%),
+    #070a12;
+  color: #f1f5f9;
+  color-scheme: dark;
+}
+
+.auto-proto-dotgrid {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+@keyframes autoProtoPulseBar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+.auto-proto-shimmer {
+  animation: autoProtoPulseBar 1.5s ease-in-out infinite;
+}
+
+@keyframes autoProtoWave {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.auto-proto-wave-bar {
+  animation: autoProtoWave 0.9s ease-in-out infinite;
+  transform-origin: bottom;
+}
