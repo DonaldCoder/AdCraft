@@ -37,11 +37,42 @@
   gap: 12px;
 }
 
-.v2-asset-viewer-close {
+.v2-asset-viewer-top-actions {
   position: absolute;
   top: 0;
   right: 0;
   z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.v2-asset-viewer-chat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(157, 175, 230, 0.55);
+  border-radius: 999px;
+  background: rgba(29, 34, 54, 0.86);
+  color: #edf1fc;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 10px 30px rgba(8, 10, 20, 0.28);
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.v2-asset-viewer-chat-btn:hover {
+  border-color: rgba(182, 198, 245, 0.9);
+  background: rgba(54, 63, 98, 0.94);
+  transform: translateY(-1px);
+}
+
+.v2-asset-viewer-close {
   display: grid;
   width: 42px;
   height: 42px;

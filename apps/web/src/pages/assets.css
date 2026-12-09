@@ -555,6 +555,43 @@
   gap: 16px;
 }
 
+.v2-asset-library-category-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.v2-asset-specialist-chat-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(157, 175, 230, 0.45);
+  border-radius: 999px;
+  background: rgba(124, 146, 224, 0.16);
+  color: #e9eefc;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.v2-asset-specialist-chat-trigger:hover {
+  border-color: rgba(180, 196, 245, 0.85);
+  background: rgba(124, 146, 224, 0.28);
+  transform: translateY(-1px);
+}
+
+.v2-asset-specialist-chat-trigger:focus-visible {
+  outline: 2px solid rgba(157, 175, 230, 0.88);
+  outline-offset: 2px;
+}
+
 .v2-asset-detail-actions,
 .v2-asset-picker-tabs,
 .v2-asset-picker-footer,

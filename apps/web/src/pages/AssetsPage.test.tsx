@@ -8,10 +8,12 @@ import { AssetsPage } from "./AssetsPage.tsx";
 const canonicalApi = vi.hoisted(() => ({
   listAgentCanvasMyAssets: vi.fn(),
   listAgentCanvasRecommendedAssets: vi.fn(),
+  sendAssetSpecialistChat: vi.fn(),
 }));
 
 vi.mock("../api/agentCanvasApi.ts", () => ({
   agentCanvasApi: canonicalApi,
+  isV2ApiError: () => false,
 }));
 
 function imageLibraryItem(scope: "my" | "recommended", category: string) {
@@ -57,6 +59,13 @@ describe("AssetsPage", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
     canonicalApi.listAgentCanvasMyAssets.mockReset();
     canonicalApi.listAgentCanvasRecommendedAssets.mockReset();
+    canonicalApi.sendAssetSpecialistChat.mockReset();
+    canonicalApi.sendAssetSpecialistChat.mockResolvedValue({
+      role: "character",
+      skill_id: "video_agent_character_design",
+      model_ref: "fake:specialist-chat",
+      reply: "Here is a tailored character design direction.",
+    });
     canonicalApi.listAgentCanvasMyAssets.mockResolvedValue({
       items: [imageLibraryItem("my", "characters")],
     });
@@ -144,6 +153,55 @@ describe("AssetsPage", () => {
       expect(canonicalApi.listAgentCanvasMyAssets).toHaveBeenLastCalledWith("props");
     });
     await screen.findByRole("dialog", { name: "Glass Tray" });
+  });
+
+  it("exposes dedicated Agent chat entries for Characters, Scenes, and Props and sends asset context", async () => {
+    render(<AssetsPage />);
+
+    // Characters tab -> Character Agent Chat
+    const characterChatBtn = await screen.findByRole("button", { name: "Character Agent Chat" });
+    fireEvent.click(characterChatBtn);
+    await screen.findByRole("dialog", { name: "Character Designer Agent" });
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Describe what you want to design or refine…" }), {
+      target: { value: "Design a cyberpunk barista lead" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(canonicalApi.sendAssetSpecialistChat).toHaveBeenCalledWith(
+        expect.objectContaining({
+          role: "character",
+          message: "Design a cyberpunk barista lead",
+        }),
+      );
+    });
+    expect(await screen.findByText("Here is a tailored character design direction.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close chat" }));
+
+    // Scenes tab -> Scene Agent Chat
+    fireEvent.click(screen.getByRole("tab", { name: "Scenes" }));
+    expect(await screen.findByRole("button", { name: "Scene Agent Chat" })).toBeTruthy();
+
+    // Products tab -> no specialist trigger
+    fireEvent.click(screen.getByRole("tab", { name: "Products" }));
+    expect(screen.queryByRole("button", { name: /Agent Chat/i })).toBeNull();
+
+    // Props tab -> Prop Agent Chat + viewer-level discuss button with asset context
+    canonicalApi.listAgentCanvasMyAssets.mockResolvedValueOnce({
+      items: [{ ...imageLibraryItem("my", "props"), display_name: "Brass Pocket Watch" }],
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Props" }));
+    expect(await screen.findByRole("button", { name: "Prop Agent Chat" })).toBeTruthy();
+
+    const propCard = await screen.findByRole("button", { name: "Open asset Brass Pocket Watch" });
+    fireEvent.click(propCard);
+    await screen.findByRole("dialog", { name: "Brass Pocket Watch" });
+    fireEvent.click(screen.getByRole("button", { name: "Chat with Agent" }));
+
+    const propDrawer = await screen.findByRole("dialog", { name: "Prop Designer Agent" });
+    expect(propDrawer.textContent).toContain("Brass Pocket Watch");
   });
 
   it("loads Recommended Assets through the canonical API without catalog polling", async () => {

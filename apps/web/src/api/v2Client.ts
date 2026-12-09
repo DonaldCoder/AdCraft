@@ -34,6 +34,8 @@ import type {
   AgentWorkingDocumentPageV2,
   AgentWorkingDocumentV2,
   AssetOwnerResponseV2,
+  AssetSpecialistChatRequestV2,
+  AssetSpecialistChatResponseV2,
   CanvasBindingCreateRequestV2,
   CanvasBindingRestoreRequestV2,
   CanvasBindingMutationResponseV2,
@@ -1039,6 +1041,15 @@ export const v2Api = {
 
   deleteAgentCanvasAsset(assetId: string): Promise<void> {
     return requestV2(`/assets/${encodeURIComponent(assetId)}`, { method: "DELETE" });
+  },
+
+  sendAssetSpecialistChat(
+    request: AssetSpecialistChatRequestV2,
+  ): Promise<AssetSpecialistChatResponseV2> {
+    return requestV2<AssetSpecialistChatResponseV2>("/assets/specialist-chat", {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
   },
 
   agentCanvasCreativeSession(

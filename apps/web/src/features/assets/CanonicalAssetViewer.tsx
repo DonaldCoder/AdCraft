@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { Sparkles } from "lucide-react";
 
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "../../icons.tsx";
 import { localeText, useLocale } from "../../i18n/locale.tsx";
@@ -14,6 +15,7 @@ interface CanonicalAssetViewerProps {
   onPreviousAsset: () => void;
   onNextAsset: () => void;
   onSelectRelatedAsset?: (related: AgentAssetRelatedEntity) => void;
+  onOpenSpecialistChat?: () => void;
   onClose: () => void;
 }
 
@@ -23,6 +25,7 @@ export function CanonicalAssetViewer({
   onPreviousAsset,
   onNextAsset,
   onSelectRelatedAsset,
+  onOpenSpecialistChat,
   onClose,
 }: CanonicalAssetViewerProps) {
   const { locale } = useLocale();
@@ -76,7 +79,19 @@ export function CanonicalAssetViewer({
         aria-label={item.displayName}
         ref={viewerRef}
       >
-        <button className="v2-asset-viewer-close" ref={closeButtonRef} type="button" aria-label="Close asset viewer" title="Close" onClick={onClose}><CloseIcon /></button>
+        <div className="v2-asset-viewer-top-actions">
+          {onOpenSpecialistChat ? (
+            <button
+              type="button"
+              className="v2-asset-viewer-chat-btn"
+              onClick={onOpenSpecialistChat}
+            >
+              <Sparkles size={15} aria-hidden="true" />
+              <span>{labels.specialistChat.discussAsset}</span>
+            </button>
+          ) : null}
+          <button className="v2-asset-viewer-close" ref={closeButtonRef} type="button" aria-label="Close asset viewer" title="Close" onClick={onClose}><CloseIcon /></button>
+        </div>
         <div className="v2-asset-viewer-stage">
           {source
             ? <StableMediaPreview className="v2-asset-media" src={source} alt={item.displayName} loading="eager" decoding="async" />

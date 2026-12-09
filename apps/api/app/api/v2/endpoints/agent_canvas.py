@@ -240,6 +240,12 @@ from app.schemas.workflow_v2_projects import (
     ProjectV2ListResponse,
     ProjectV2UpdateRequest,
 )
+from app.services.asset_specialist_chat import (
+    AssetSpecialistChatError,
+    AssetSpecialistChatRequestV2,
+    AssetSpecialistChatResponseV2,
+    run_asset_specialist_chat,
+)
 from app.services.agent_canvas_assets import (
     AgentCanvasAssetService,
     deterministic_media_facts_probe,
@@ -3105,6 +3111,23 @@ def list_my_assets(
                 item = item.model_copy(update={"related_entities": visible_related})
         visible.append(item)
     return _image_library_response(visible)
+
+
+@router.post("/assets/specialist-chat", response_model=AssetSpecialistChatResponseV2)
+def asset_specialist_chat(
+    request: AssetSpecialistChatRequestV2,
+    runtime: Annotated[AgentCanvasRuntime, Depends(get_agent_canvas_runtime)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    _current_user: Annotated[AuthenticatedUser, Depends(require_current_user)],
+) -> AssetSpecialistChatResponseV2:
+    try:
+        return run_asset_specialist_chat(
+            request,
+            settings=settings,
+            model_resolution=runtime.model_resolution,
+        )
+    except AssetSpecialistChatError as error:
+        raise _http_error(error.code, error.status_code, str(error)) from error
 
 
 @router.get("/assets/{asset_id}/preview")

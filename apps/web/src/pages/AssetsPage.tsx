@@ -1,17 +1,42 @@
+import { Sparkles } from "lucide-react";
 import { CatalogToolbar, CatalogFilterButton, CatalogSearch } from "../components/CatalogToolbar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PageHeader } from "../components/Layout.tsx";
 import { AssetContactSheet } from "../features/assets/AssetContactSheet.tsx";
+import { AssetSpecialistChatDrawer } from "../features/assets/AssetSpecialistChatDrawer.tsx";
 import { RecommendedCharacterGrid } from "../features/assets/RecommendedCharacterGrid.tsx";
 import { RecommendedSceneHologram } from "../features/assets/RecommendedSceneHologram.tsx";
 import { useAgentCanvasAssets } from "../features/agent-canvas/assets/useAgentCanvasAssets.ts";
 import type { AgentAssetBrowserItem, AgentAssetRelatedEntity } from "../features/agent-canvas/assets/assetSelection.ts";
-import type { V2AssetLibraryCategory } from "../types-v2.ts";
+import type {
+  AssetSpecialistChatContextV2,
+  AssetSpecialistChatMessageV2,
+  AssetSpecialistRoleV2,
+  V2AssetLibraryCategory,
+} from "../types-v2.ts";
 import "./assets.css";
 import { useLocale, localeText } from "../i18n/locale.tsx";
 
 type AssetPageScope = "my" | "recommended";
+
+function specialistRoleForCategory(category: V2AssetLibraryCategory): AssetSpecialistRoleV2 | null {
+  if (category === "characters") return "character";
+  if (category === "scenes") return "scene";
+  if (category === "props") return "prop";
+  return null;
+}
+
+function toAssetChatContext(asset: AgentAssetBrowserItem): AssetSpecialistChatContextV2 {
+  return {
+    entity_id: asset.identity.entityId,
+    display_name: asset.displayName,
+    entity_type: asset.entityType ?? null,
+    library_category: asset.libraryCategory ?? null,
+    tags: asset.tags,
+    related_names: (asset.relatedEntities ?? []).map((item) => item.displayName),
+  };
+}
 
 const CanonicalAssetViewer = lazy(() => import("../features/assets/CanonicalAssetViewer.tsx").then((module) => ({
   default: module.CanonicalAssetViewer,
@@ -35,6 +60,15 @@ export function AssetsPage() {
     entityId: string;
     category: V2AssetLibraryCategory;
   } | null>(null);
+  const [activeChatRole, setActiveChatRole] = useState<AssetSpecialistRoleV2 | null>(null);
+  const [chatAssetContext, setChatAssetContext] = useState<AssetSpecialistChatContextV2 | null>(null);
+  const [chatHistoryByRole, setChatHistoryByRole] = useState<
+    Record<AssetSpecialistRoleV2, AssetSpecialistChatMessageV2[]>
+  >({
+    character: [],
+    scene: [],
+    prop: [],
+  });
   const assetLibraryRef = useRef<HTMLElement | null>(null);
   const selectedCardRef = useRef<HTMLButtonElement | null>(null);
   const assetCardRefsRef = useRef(new Map<string, HTMLButtonElement>());
@@ -114,6 +148,28 @@ export function AssetsPage() {
     setScope(nextScope);
   }
 
+  const activeCategorySpecialistRole = specialistRoleForCategory(category);
+
+  const updateRoleMessages = useCallback((
+    role: AssetSpecialistRoleV2,
+    updater: (prev: AssetSpecialistChatMessageV2[]) => AssetSpecialistChatMessageV2[],
+  ) => {
+    setChatHistoryByRole((prev) => ({
+      ...prev,
+      [role]: updater(prev[role]),
+    }));
+  }, []);
+
+  function openCategorySpecialistChat(role: AssetSpecialistRoleV2, asset?: AgentAssetBrowserItem) {
+    if (asset) {
+      closePreview({ restoreFocus: false });
+      setChatAssetContext(toAssetChatContext(asset));
+    } else {
+      setChatAssetContext(null);
+    }
+    setActiveChatRole(role);
+  }
+
   function changeCategory(nextCategory: V2AssetLibraryCategory) {
     if (nextCategory === category) return;
     setPendingRelatedAsset(null);
@@ -133,10 +189,22 @@ export function AssetsPage() {
           <CatalogSearch aria-label={labels.search} value={search} placeholder={labels.search} onChange={(event) => setSearch(event.currentTarget.value)} />
         </div>
       </CatalogToolbar>
-      <div className="v2-asset-library-categories toolbar-row" role="tablist" aria-label={labels.category}>
-        {ASSET_CATEGORIES.map((item) => (
-          <CatalogFilterButton key={item.id} active={category === item.id} type="button" role="tab" aria-selected={category === item.id} onClick={() => changeCategory(item.id)}>{labels.categories[item.id]}</CatalogFilterButton>
-        ))}
+      <div className="v2-asset-library-category-bar">
+        <div className="v2-asset-library-categories toolbar-row" role="tablist" aria-label={labels.category}>
+          {ASSET_CATEGORIES.map((item) => (
+            <CatalogFilterButton key={item.id} active={category === item.id} type="button" role="tab" aria-selected={category === item.id} onClick={() => changeCategory(item.id)}>{labels.categories[item.id]}</CatalogFilterButton>
+          ))}
+        </div>
+        {activeCategorySpecialistRole ? (
+          <button
+            type="button"
+            className="v2-asset-specialist-chat-trigger"
+            onClick={() => openCategorySpecialistChat(activeCategorySpecialistRole)}
+          >
+            <Sparkles size={15} aria-hidden="true" />
+            <span>{labels.specialistChat.openButton[activeCategorySpecialistRole]}</span>
+          </button>
+        ) : null}
       </div>
       <div className="v2-asset-library-layout">
         <div>
@@ -190,9 +258,24 @@ export function AssetsPage() {
             onPreviousAsset={() => navigateSelectedAsset(-1)}
             onNextAsset={() => navigateSelectedAsset(1)}
             onSelectRelatedAsset={openRelatedAsset}
+            onOpenSpecialistChat={
+              activeCategorySpecialistRole
+                ? () => openCategorySpecialistChat(activeCategorySpecialistRole, selectedAsset)
+                : undefined
+            }
             onClose={closePreview}
           />
         </Suspense>
+      ) : null}
+      {activeChatRole ? (
+        <AssetSpecialistChatDrawer
+          role={activeChatRole}
+          messages={chatHistoryByRole[activeChatRole]}
+          assetContext={chatAssetContext}
+          onUpdateMessages={updateRoleMessages}
+          onClearAssetContext={() => setChatAssetContext(null)}
+          onClose={() => setActiveChatRole(null)}
+        />
       ) : null}
     </section>
   );

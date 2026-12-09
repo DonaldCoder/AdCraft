@@ -43,6 +43,49 @@ export const localeText = {
       relatedAssets: "Related assets",
       linkedCount: "{count} linked",
       relations: { derived_from: "Derived from", derived_child: "Derived variant", shared_workflow: "Same project" },
+      specialistChat: {
+        openButton: {
+          character: "Character Agent Chat",
+          scene: "Scene Agent Chat",
+          prop: "Prop Agent Chat",
+        },
+        titles: {
+          character: "Character Designer Agent",
+          scene: "Scene Designer Agent",
+          prop: "Prop Designer Agent",
+        },
+        subtitles: {
+          character: "Design character identity, wardrobe, lighting, and multi-view prompts.",
+          scene: "Shape environments, atmosphere, architecture, and camera staging.",
+          prop: "Craft supporting story props distinct from the hero product.",
+        },
+        starters: {
+          character: [
+            "Design a memorable lead character profile for a commercial",
+            "Refine wardrobe, expression, and lighting continuity",
+            "Write a clean multi-view character reference prompt",
+          ],
+          scene: [
+            "Design a cinematic hero scene for a product campaign",
+            "Define spatial layout, lighting mood, and surface textures",
+            "Write a reusable scene reference prompt",
+          ],
+          prop: [
+            "Design a supporting story prop that elevates the concept",
+            "Specify material, scale, and visual treatment for this prop",
+            "Write a prop reference prompt distinct from the hero product",
+          ],
+        },
+        discussAsset: "Chat with Agent",
+        contextPrefix: "Reference asset",
+        clearContext: "Remove reference",
+        clearChat: "Clear",
+        close: "Close chat",
+        placeholder: "Describe what you want to design or refine…",
+        send: "Send",
+        sending: "Thinking…",
+        openApiSpace: "Configure API Space",
+      },
     },
   },
   zh: {
@@ -89,6 +132,49 @@ export const localeText = {
       relatedAssets: "关联素材",
       linkedCount: "关联 {count}",
       relations: { derived_from: "来源素材", derived_child: "衍生素材", shared_workflow: "同项目关联" },
+      specialistChat: {
+        openButton: {
+          character: "角色设计师对话",
+          scene: "场景设计师对话",
+          prop: "道具设计师对话",
+        },
+        titles: {
+          character: "角色设计师 Agent",
+          scene: "场景设计师 Agent",
+          prop: "道具设计师 Agent",
+        },
+        subtitles: {
+          character: "打磨角色设定、服装气质、光影特征与多视角参考提示词。",
+          scene: "构思空间结构、光影氛围、材质细节与可复用场景参考。",
+          prop: "设计服务剧情与创意的辅助道具，并与主角产品清晰区分。",
+        },
+        starters: {
+          character: [
+            "帮我设计一位广告主角的人物设定",
+            "细化这个角色的服装、表情与光影连贯性",
+            "生成一段可直接使用的多视角角色生图提示词",
+          ],
+          scene: [
+            "帮我构思一个有电影感的广告主场景",
+            "细化这个场景的空间构图、光线与材质氛围",
+            "生成一段可复用的场景参考生图提示词",
+          ],
+          prop: [
+            "帮我设计一件服务剧情的关键辅助道具",
+            "细化这个道具的材质、尺度与视觉质感",
+            "生成与主角产品区分开的道具参考提示词",
+          ],
+        },
+        discussAsset: "用对应 Agent 讨论",
+        contextPrefix: "当前参考素材",
+        clearContext: "移除参考",
+        clearChat: "清空对话",
+        close: "关闭对话",
+        placeholder: "输入你想设计或优化的内容…",
+        send: "发送",
+        sending: "思考中…",
+        openApiSpace: "前往 API 空间配置",
+      },
     },
   },
 } as const;

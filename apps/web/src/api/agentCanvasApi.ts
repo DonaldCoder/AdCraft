@@ -33,6 +33,7 @@ export const agentCanvasApi = {
   listAgentCanvasRecommendedAssets: v2Api.listAgentCanvasRecommendedAssets,
   saveAgentCanvasImageToLibrary: v2Api.saveAgentCanvasImageToLibrary,
   deleteAgentCanvasAsset: v2Api.deleteAgentCanvasAsset,
+  sendAssetSpecialistChat: v2Api.sendAssetSpecialistChat,
   agentCanvasCreativeSession: v2Api.agentCanvasCreativeSession,
   updateAgentCanvasCreativeSessionLocale: v2Api.updateAgentCanvasCreativeSessionLocale,
   agentCanvasDecisionBundle: v2Api.agentCanvasDecisionBundle,

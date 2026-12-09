@@ -3355,6 +3355,37 @@ export interface ProjectAssetListResponseV2 {
 
 export type AgentCanvasImageLibraryCategoryV2 = "character" | "scene" | "product" | "prop";
 
+export type AssetSpecialistRoleV2 = "character" | "scene" | "prop";
+
+export interface AssetSpecialistChatMessageV2 {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AssetSpecialistChatContextV2 {
+  entity_id?: string | null;
+  display_name: string;
+  entity_type?: string | null;
+  library_category?: string | null;
+  tags?: string[];
+  related_names?: string[];
+}
+
+export interface AssetSpecialistChatRequestV2 {
+  role: AssetSpecialistRoleV2;
+  message: string;
+  history?: AssetSpecialistChatMessageV2[];
+  locale?: string | null;
+  asset_context?: AssetSpecialistChatContextV2 | null;
+}
+
+export interface AssetSpecialistChatResponseV2 {
+  role: AssetSpecialistRoleV2;
+  skill_id: string;
+  model_ref: string;
+  reply: string;
+}
+
 export interface AgentCanvasImageLibraryListResponseV2 {
   items: Array<Record<string, unknown>>;
 }
