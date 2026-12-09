@@ -249,7 +249,7 @@ export function AutoModePrototype() {
             <span className="text-slate-600">/</span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/15 text-blue-300 border border-blue-400/30">
               <Zap className="w-3 h-3" />
-              Auto Mode 原型
+              Auto Mode · 交互原型
             </span>
           </div>
         </div>
