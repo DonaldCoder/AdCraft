@@ -211,11 +211,8 @@ def build_prompt(s: Session, p: Principal, *, template_id: str, template_version
 
 def prompt_dict(row: StudioPromptArtifact) -> dict[str, Any]:
     return {"id": row.id, "template_id": row.template_id, "template_version": row.template_version, "body": row.body,
-            "body_storage_key": row.body_storage_key, "prompt_hash": row.prompt_hash, "context_hash": row.context_hash,
-            "variables": json.loads(row.variables_json),
+            "prompt_hash": row.prompt_hash, "variables": json.loads(row.variables_json),
             "references": json.loads(row.reference_versions_json), "compiler_version": row.compiler_version,
-            "review_policy": row.review_policy,
-            "policy_decision": json.loads(row.policy_decision_json) if row.policy_decision_json else None,
             "parent_prompt_id": row.parent_prompt_id, "created_by": row.created_by}
 
 

@@ -193,13 +193,13 @@ def advance(s: Session, campaign_id: str) -> dict[str, Any]:
         wo = asset_svc.create_work_order(s, p, campaign_id=campaign_id, asset_type=item["asset_type"], operation=item["operation"],
                                          requirements={**item["requirements"], "item_id": item["item_id"]}, asset_id=item.get("asset_id"),
                                          idempotency_key=f"{campaign_id}:wo:{item['item_id']}")
-        if wo["status"] == "REQUESTED":
+        if wo["status"] == "PLANNED":
             wo = asset_svc.reuse_check(s, p, wo["id"])
         created[item["item_id"]] = wo
     tasks: dict[str, StudioAgentTask] = {}
     for item in plan["items"]:
         wo = created[item["item_id"]]
-        if wo["reuse_result"] == "REUSE_FULL":
+        if wo["reuse_result"] == "REUSE":
             continue
         agent = item["agent_id"]
         deps = [(director.id, None)]
@@ -211,7 +211,7 @@ def advance(s: Session, campaign_id: str) -> dict[str, Any]:
                                     stage="ASSET_PRODUCTION")
     state["work_orders"] = {k: v["id"] for k, v in created.items()}
     state["plan_artifact_id"], state["package_artifact_id"] = plan_art.id, package.id
-    state["reused_items"] = [k for k, v in created.items() if v["reuse_result"] == "REUSE_FULL"]
+    state["reused_items"] = [k for k, v in created.items() if v["reuse_result"] == "REUSE"]
     if not all(_ok(t) for t in tasks.values()):
         return stage("ASSET_PRODUCTION", **state)
     if not state.get("shots_requested"):

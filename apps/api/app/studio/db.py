@@ -13,14 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.persistence.database import V2Database, create_v2_database
 
 VERSIONS_DIR = Path(__file__).resolve().parents[2] / "alembic" / "versions"
-STUDIO_MIGRATIONS = (
-    "20261201_01_studio_foundation",
-    "20261202_01_studio_agents",
-    "20261203_01_studio_shots",
-    "20261204_01_studio_generation",
-    "20261205_01_studio_delivery",
-    "20261209_01_studio_asset_production_v2",
-)
+STUDIO_MIGRATIONS = ("20261201_01_studio_foundation", "20261202_01_studio_agents", "20261203_01_studio_shots", "20261204_01_studio_generation", "20261205_01_studio_delivery")
 
 
 def studio_database_url() -> str | None:

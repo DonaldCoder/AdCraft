@@ -57,7 +57,7 @@ AGENTS: dict[str, tuple[str, str, dict[str, list[str]], str]] = {
 }
 DEFAULT_LIMITS = {"max_tokens": 4096, "timeout_s": 120, "max_attempts": 3, "max_repairs": 1}
 ASSET_AGENT = {"PERSONA_MASTER": "A4", "CHARACTER_SHEET": "A4", "EXTRA_ANGLE": "A4", "BACKGROUND": "A5",
-               "POPULATED_SCENE": "A5", "ANCHOR_MAP": "A5", "PRODUCT_VISUAL": "A6"}
+               "ANCHOR_MAP": "A5", "PRODUCT_VISUAL": "A6"}
 
 
 def _definition_row(agent_id: str) -> dict[str, Any]:

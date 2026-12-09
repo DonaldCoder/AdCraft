@@ -1,2 +1,1 @@
 - [Replit setup quirks](replit-setup-quirks.md) — firewall blocks, why pi-coding-agent was dropped, DATABASE_URL vs SQLite, .pythonlibs, App Storage persistence
-- [Commercial license status](commercial-license.md) — owner has obtained commercial license authorization for AdCraft; do not flag root LICENSE as a risk.

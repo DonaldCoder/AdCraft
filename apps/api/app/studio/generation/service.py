@@ -375,7 +375,7 @@ def create_panel_jobs(s: Session, p: Principal, work_order_id: str, *, prompt_ar
 
     p.require("write")
     wo = get_scoped(s, StudioWorkOrder, p, work_order_id, "WORK_ORDER_NOT_FOUND")
-    if wo.status not in ("REUSE_CHECK", "PROMPT_REVIEW", "GENERATION_QUEUED", "GENERATING", "FAILED"):
+    if wo.status not in ("REUSE_CHECKED", "READY", "FAILED"):
         raise StudioError("WORK_ORDER_STATE", f"Cannot generate for a work order in status {wo.status}.", 409)
     prompt = get_scoped(s, StudioPromptArtifact, p, prompt_artifact_id, "PROMPT_NOT_FOUND")
     if prompt.work_order_id != wo.id:
@@ -408,9 +408,6 @@ def create_panel_jobs(s: Session, p: Principal, work_order_id: str, *, prompt_ar
         result, _ = _create_job(s, p, cap=cap, campaign_id=wo.campaign_id, shot_id=None, work_order_id=wo.id, panel_code=code, prompt=prompt,
                                 approval_request_id=None, params=params, references=refs, idempotency_key=key)
         created.append(result)
-    if created:
-        wo.status = "GENERATING"
-        wo.updated_at = d.now_iso()
     return {"work_order_id": wo.id, "jobs": created, "skipped": skipped}
 
 

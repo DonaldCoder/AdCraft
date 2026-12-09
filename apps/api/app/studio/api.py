@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.v2.persistence import require_v2_persistence
 from app.core.config import Settings, get_settings
 from app.studio.db import create_studio_database
-from app.studio import approvals, assets, campaigns, identity, pipelines, prompt_runtime
+from app.studio import approvals, assets, campaigns, identity
 from app.studio.agents import gateway as llm_gateway
 from app.studio.agents import orchestrator, registry, runtime as agent_runtime
 from app.studio.generation import adapters as gen_adapters
@@ -117,56 +117,6 @@ class WorkOrderBody(BaseModel):
     operation: str = "CREATE"
     asset_id: str | None = None
     requirements: dict[str, Any] = {}
-    required_panels: list[str] | None = None
-    input_refs: list[dict[str, str]] | None = None
-    reuse_policy: str = "RULES"
-    prompt_review_policy: str = "REVIEW_REQUIRED"
-    generation_profile_id: str | None = None
-    acceptance_policy_id: str | None = None
-    budget_reservation: dict[str, Any] | None = None
-    depends_on: list[str] | None = None
-    specialist_agent: str | None = None
-
-
-class CompileWorkOrderPromptBody(BaseModel):
-    template_id: str
-    template_version: int = 1
-    template: str
-    bible_version_ids: list[str] = []
-    panel_plan: list[dict[str, Any]] | None = None
-    extra_variables: dict[str, Any] = {}
-    required_fields: list[str] = []
-    forbidden_terms: list[str] = []
-    risk_level: str = "LOW"
-    protected_domains_touched: list[str] = []
-    review_policy_override: str | None = None
-
-
-class ArtworkManifestBody(BaseModel):
-    label_source: str = "L0"
-    key_texts: list[str] = []
-    logos: list[dict[str, Any]] = []
-    barcodes: list[str] = []
-    regions: list[dict[str, Any]] = []
-    source_fact_grade: str = "L0_OFFICIAL"
-
-
-class ParseProductUploadBody(BaseModel):
-    source_type: str = "L0_ARTWORK"
-    declared_facts: list[dict[str, Any]] = []
-
-
-class ValidateAssetBody(BaseModel):
-    require_poc_coverage: bool = False
-    require_material_atlas: bool = False
-
-
-class ValidateProductActionBody(BaseModel):
-    product_bible: dict[str, Any]
-    action_id: str
-    state_from: str
-    state_to: str
-    physical_params: dict[str, Any] = {}
 
 
 class FulfillBody(BaseModel):
@@ -314,34 +264,6 @@ def get_campaign(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
     return campaigns.get_campaign(c.s, c.p, campaign_id)
 
 
-class PilotEffortBody(BaseModel):
-    role: str = Field(min_length=1)
-    stage: str = Field(min_length=1)
-    minutes: int = Field(gt=0)
-    note: str = ""
-
-
-class PilotEvaluationBody(BaseModel):
-    verdict: str = Field(min_length=1)
-    score: int = Field(ge=1, le=5)
-    note: str = ""
-
-
-@router.get("/campaigns/{campaign_id}/pilot-report")
-def get_pilot_report(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return campaigns.pilot_report(c.s, c.p, campaign_id)
-
-
-@router.post("/campaigns/{campaign_id}/pilot-effort", status_code=201)
-def post_pilot_effort(campaign_id: str, body: PilotEffortBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return campaigns.record_pilot_effort(c.s, c.p, campaign_id, **body.model_dump())
-
-
-@router.post("/campaigns/{campaign_id}/pilot-evaluation", status_code=201)
-def post_pilot_evaluation(campaign_id: str, body: PilotEvaluationBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return campaigns.record_pilot_evaluation(c.s, c.p, campaign_id, **body.model_dump())
-
-
 @router.put("/campaigns/{campaign_id}/brief")
 def put_brief(campaign_id: str, brief: dict[str, Any], c: Ctx = Depends(ctx)) -> dict[str, Any]:
     return campaigns.update_brief(c.s, c.p, campaign_id, brief)
@@ -392,11 +314,6 @@ def list_assets(asset_type: str | None = None, campaign_id: str | None = None, c
     return assets.list_assets(c.s, c.p, asset_type=asset_type, campaign_id=campaign_id, cursor=cursor, limit=limit)
 
 
-@router.get("/assets/work-orders")
-def list_work_orders(campaign_id: str | None = None, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
-    return assets.list_work_orders(c.s, c.p, campaign_id=campaign_id)
-
-
 @router.get("/assets/{asset_id}")
 def get_asset(asset_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]:
     return assets.get_asset(c.s, c.p, asset_id)
@@ -433,28 +350,14 @@ def impacts(asset_id: str, c: Ctx = Depends(ctx)) -> list[dict[str, Any]]:
     return assets.list_impacts(c.s, c.p, asset_id)
 
 
-class MaterialStateBody(BaseModel):
-    state_kind: str = Field(min_length=1)
-    upload_id: str = Field(min_length=1)
-    panel_code: str | None = None
-
-
-@router.post("/assets/{asset_id}/material-states", status_code=201)
-def add_material_state(asset_id: str, body: MaterialStateBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return assets.add_material_state_version(
-        c.s, c.p, c.storage, asset_id, state_kind=body.state_kind, upload_id=body.upload_id, panel_code=body.panel_code
-    )
-
-
 @router.post("/assets/{asset_id}/extra-angles", status_code=201)
 def extra_angle(asset_id: str, body: ExtraAngleBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    """Open an EXTRA_ANGLE work order (operation=ADD_PANELS) whose parent is the exact current version of the source asset."""
+    """Open an EXTRA_ANGLE work order whose parent is the exact current version of the source asset."""
 
     source = assets.get_asset(c.s, c.p, asset_id)
     if not source["current_version_id"]:
         raise StudioError("ASSET_HAS_NO_VERSION", "Source asset has no version.", 409)
-    return assets.create_work_order(c.s, c.p, campaign_id=body.campaign_id, asset_type="EXTRA_ANGLE", operation="ADD_PANELS",
-                                    input_refs=[{"asset_id": asset_id, "version_id": source["current_version_id"]}],
+    return assets.create_work_order(c.s, c.p, campaign_id=body.campaign_id, asset_type="EXTRA_ANGLE", operation="EXTRA_ANGLE",
                                     requirements={"name": body.angle_name, "parent_refs": [{"asset_id": asset_id, "version_id": source["current_version_id"]}],
                                                   "parent_asset_id": asset_id, "compat": body.compat or {}}, idempotency_key=c.idem)
 
@@ -462,43 +365,6 @@ def extra_angle(asset_id: str, body: ExtraAngleBody, c: Ctx = Depends(ctx)) -> d
 @router.put("/assets/versions/{version_id}/rights")
 def put_rights(version_id: str, body: RightsBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
     return assets.set_rights(c.s, c.p, version_id, **body.model_dump())
-
-
-@router.post("/assets/versions/{version_id}/validate")
-def validate_version(version_id: str, body: ValidateAssetBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return pipelines.validate_asset_version(
-        c.s, c.p, c.storage, version_id,
-        require_poc_coverage=body.require_poc_coverage,
-        require_material_atlas=body.require_material_atlas,
-    )
-
-
-@router.put("/assets/versions/{version_id}/artwork-manifest")
-def put_artwork_manifest(version_id: str, body: ArtworkManifestBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return pipelines.save_artwork_manifest(c.s, c.p, version_id, **body.model_dump())
-
-
-@router.post("/uploads/{upload_id}/parse-product")
-def parse_product_upload(upload_id: str, body: ParseProductUploadBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    from app.studio.core import get_scoped
-    from app.studio.models import StudioUpload
-
-    c.p.require("read")
-    up = get_scoped(c.s, StudioUpload, c.p, upload_id, "UPLOAD_NOT_FOUND")
-    data = c.storage.get(up.storage_key)
-    return pipelines.parse_product_upload(data, source_type=body.source_type, declared_facts=body.declared_facts)
-
-
-@router.post("/product-actions/validate")
-def validate_product_action(body: ValidateProductActionBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    c.p.require("read")
-    return pipelines.validate_product_action(
-        body.product_bible,
-        action_id=body.action_id,
-        state_from=body.state_from,
-        state_to=body.state_to,
-        physical_params=body.physical_params,
-    )
 
 
 @router.post("/assets/versions/{version_id}/release-lock")
@@ -509,19 +375,8 @@ def release_lock(version_id: str, reason: str = Query(min_length=1), c: Ctx = De
 # ------------------------------------------------------------------ work orders
 @router.post("/assets/work-orders", status_code=201)
 def create_work_order(body: WorkOrderBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return assets.create_work_order(
-        c.s, c.p, campaign_id=body.campaign_id, asset_type=body.asset_type, operation=body.operation,
-        asset_id=body.asset_id, requirements=body.requirements, required_panels=body.required_panels,
-        input_refs=body.input_refs, reuse_policy=body.reuse_policy, prompt_review_policy=body.prompt_review_policy,
-        generation_profile_id=body.generation_profile_id, acceptance_policy_id=body.acceptance_policy_id,
-        budget_reservation=body.budget_reservation, depends_on=body.depends_on,
-        specialist_agent=body.specialist_agent, idempotency_key=c.idem,
-    )
-
-
-@router.post("/assets/work-orders/{work_order_id}/compile-prompt", status_code=201)
-def compile_work_order_prompt(work_order_id: str, body: CompileWorkOrderPromptBody, c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    return prompt_runtime.compile_work_order_prompt(c.s, c.p, c.storage, work_order_id, **body.model_dump())
+    return assets.create_work_order(c.s, c.p, campaign_id=body.campaign_id, asset_type=body.asset_type, operation=body.operation,
+                                    asset_id=body.asset_id, requirements=body.requirements, idempotency_key=c.idem)
 
 
 @router.get("/assets/work-orders/{work_order_id}")
@@ -721,45 +576,6 @@ def campaign_pipeline(campaign_id: str, c: Ctx = Depends(ctx)) -> dict[str, Any]
             "tasks": agent_runtime.list_tasks(c.s, c.p, campaign_id)}
 
 
-class PipelineAdvanceBody(BaseModel):
-    mode: str = "live"  # "live" | "mock"
-    max_steps: int = 12
-
-
-@router.post("/campaigns/{campaign_id}/pipeline/advance")
-def campaign_pipeline_advance(
-    campaign_id: str,
-    body: PipelineAdvanceBody | None = None,
-    c: Ctx = Depends(ctx),
-    settings: Settings = Depends(get_settings),
-) -> dict[str, Any]:
-    import json
-
-    from sqlalchemy import select
-
-    from app.studio.agents.local_runner import advance_local
-    from app.studio.agents.service import make_sessions
-    from app.studio.core import get_scoped
-    from app.studio.models import StudioWorkflowRun
-
-    c.p.require("write")
-    get_scoped(c.s, StudioCampaign, c.p, campaign_id, "CAMPAIGN_NOT_FOUND")
-    req = body or PipelineAdvanceBody()
-    sessions = make_sessions(settings)
-    result = advance_local(sessions, campaign_id, mode=req.mode, max_steps=req.max_steps)
-    with sessions() as s:
-        flow = s.scalar(select(StudioWorkflowRun).where(StudioWorkflowRun.campaign_id == campaign_id, StudioWorkflowRun.workflow_type == "CampaignWorkflow"))
-        pipe = {
-            "campaign_id": campaign_id,
-            "workflow": None if flow is None else {"workflow_id": flow.workflow_id, "stage": flow.stage, "status": flow.status, "state": json.loads(flow.state_json)},
-            "tasks": agent_runtime.list_tasks(s, c.p, campaign_id),
-        }
-    return {
-        **result,
-        "pipeline": pipe,
-    }
-
-
 @router.post("/campaigns/{campaign_id}/start", status_code=202)
 def campaign_start(campaign_id: str, request: Request, c: Ctx = Depends(ctx)) -> dict[str, Any]:
     c.p.require("write")
@@ -882,79 +698,6 @@ class AdjustmentBody(BaseModel):
     amount_fen: int
     reference: str
     note: str = ""
-
-
-@router.get("/providers/bridge-status")
-def providers_bridge_status(c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    c.p.require("read")
-    from app.studio.adapters.provider_bridge import bridge_status
-
-    return {
-        **bridge_status(),
-        "capabilities": gen_service.list_capabilities(c.s, c.p),
-    }
-
-
-@router.post("/providers/sync-adcraft")
-def providers_sync_adcraft(c: Ctx = Depends(ctx)) -> dict[str, Any]:
-    c.p.require("admin")
-    from app.studio.adapters.provider_bridge import bridge_status
-
-    st = bridge_status()
-    updated = []
-    for key in ("image", "video"):
-        info = st[key]
-        updated.append(
-            gen_service.update_capability(
-                c.s,
-                c.p,
-                info["capability_code"],
-                {
-                    "provider_id": info["provider_id"],
-                    "model_id": info["model_id"],
-                    "price_fen": info["default_price_fen"],
-                    "enabled": True,
-                    "supports_request_key_lookup": True,
-                },
-            )
-        )
-    return {"media_mode": st["media_mode"], "capabilities": updated}
-
-
-@router.post("/campaigns/{campaign_id}/generation-jobs/tick")
-def generation_jobs_tick(campaign_id: str, steps: int = 3, c: Ctx = Depends(ctx), settings: Settings = Depends(get_settings)) -> dict[str, Any]:
-    c.p.require("write")
-    from sqlalchemy import update as sa_update
-
-    from app.studio.agents.service import make_sessions
-    from app.studio.core import get_scoped
-    from app.studio.generation import worker as gen_worker
-    from app.studio.models import StudioCampaign, StudioGenerationJob
-
-    get_scoped(c.s, StudioCampaign, c.p, campaign_id, "CAMPAIGN_NOT_FOUND")
-    sessions = make_sessions(settings)
-    bounded = max(1, min(int(steps), 5))
-    aggregate: dict[str, int] = {}
-    for _ in range(bounded):
-        with sessions() as s:
-            s.execute(
-                sa_update(StudioGenerationJob)
-                .where(
-                    StudioGenerationJob.workspace_id == c.p.workspace_id,
-                    StudioGenerationJob.campaign_id == campaign_id,
-                    StudioGenerationJob.status.in_(("BUDGET_RESERVED", "SUBMITTED", "RUNNING", "COLLECTING")),
-                )
-                .values(next_action_at=gen_service.iso(gen_service.utcnow()))
-            )
-        counts = gen_worker.run_once(sessions, c.storage, role="all")
-        for k, v in counts.items():
-            aggregate[k] = aggregate.get(k, 0) + v
-    with sessions() as s:
-        return {
-            "counts": aggregate,
-            "budget": gen_service.campaign_budget(s, c.p, campaign_id),
-            "jobs": gen_service.list_jobs(s, c.p, campaign_id),
-        }
 
 
 @router.get("/capabilities")
