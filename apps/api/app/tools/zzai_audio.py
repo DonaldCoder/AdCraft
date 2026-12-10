@@ -279,10 +279,16 @@ class ZZaiAudioAdapter:
             workflow_id=workflow_id,
             task_id=remote_task_id,
         )
+        try:
+            rel_path = str(local_path.resolve().relative_to(self._data_dir.resolve()))
+        except ValueError:
+            rel_path = str(local_path)
         return {
             "status": "succeeded",
             "remote_task_id": remote_task_id,
-            "local_file_path": str(local_path),
+            "local_path": rel_path,
+            "file_path": rel_path,
+            "local_file_path": rel_path,
             "mime_type": mime_type,
             "remote_url": audio_url,
         }

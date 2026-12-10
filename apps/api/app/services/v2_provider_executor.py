@@ -3327,7 +3327,7 @@ def _result_from_provider_asset(
 ) -> V2ProviderResult:
     status = str(asset.get("status") or "").lower()
     task_id = asset.get("task_id") or asset.get("remote_task_id")
-    local_path = asset.get("local_path") or asset.get("file_path")
+    local_path = asset.get("local_path") or asset.get("file_path") or asset.get("local_file_path")
     download_status = str(asset.get("download_status") or "").lower()
     metadata = _provider_asset_metadata(asset, provider_payload)
     if download_status == "failed":
