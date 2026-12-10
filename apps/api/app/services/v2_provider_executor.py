@@ -1327,6 +1327,7 @@ class V2ProviderExecutor:
                 remote_task_id=remote_task_id,
                 provider_payload=provider_payload,
                 result_descriptor=result_descriptor,
+                download_media=download_media,
             )
             if native_result is not None:
                 return native_result
@@ -1549,6 +1550,7 @@ class V2ProviderExecutor:
         remote_task_id: str,
         provider_payload: dict[str, Any],
         result_descriptor: dict[str, Any],
+        download_media: bool = True,
     ) -> V2ProviderResult | None:
         adapter, resolution_error = self._native_adapter_for_payload(
             provider_payload,
@@ -1608,6 +1610,17 @@ class V2ProviderExecutor:
                     submission=submission,
                     audit=audit,
                     reference_asset_ids=_native_reference_asset_ids(provider_payload),
+                )
+            if not download_media:
+                return V2ProviderResult(
+                    status="completed",
+                    media_type=media_type,
+                    remote_task_id=remote_task_id,
+                    provider=adapter.active_profile.model_ref.split(":", 1)[0],
+                    provider_model=_native_provider_model_id(provider_payload),
+                    provider_payload_snapshot=_native_payload_snapshot(provider_payload, audit),
+                    reference_asset_ids=_native_reference_asset_ids(provider_payload),
+                    metadata=_native_result_metadata(audit, remote_task_id),
                 )
             artifact = adapter.download(status)
             normalized = adapter.normalize(artifact)

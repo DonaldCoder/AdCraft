@@ -1410,6 +1410,15 @@ def create_agent_canvas_runtime(
             download_media=True,
             output_relative_path=relative_path,
         )
+        if result.status == "completed" and result.asset_bytes:
+            return GeneratedMediaPayload(
+                content=result.asset_bytes,
+                mime_type={"video": "video/mp4", "audio": "audio/mpeg"}.get(
+                    media_type, "application/octet-stream"
+                ),
+                filename=f"{task.node_id}.{extension}",
+                metadata=descriptor,
+            )
         if result.status != "completed" or not result.local_file_path:
             raise V2PersistenceError(
                 result.error_code or "provider_result_unavailable",

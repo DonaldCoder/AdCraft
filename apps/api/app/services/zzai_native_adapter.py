@@ -17,7 +17,9 @@ from app.services.provider_native_adapters import (
     CanonicalProviderReference,
     CanonicalProviderRequest,
     NativeProviderTransport,
+    ProviderArtifact,
     ProviderNativeAdapter,
+    ProviderStatus,
 )
 from app.tools.media_provider_protocol import MediaApiError
 from app.tools.zzai_video import ZZaiVideoClient
@@ -195,3 +197,23 @@ class ZZaiNativeAdapter(ProviderNativeAdapter):
             "ratio": str(params.get("aspect_ratio") or "16:9"),
             "generate_audio": bool(params.get("generate_audio", False)),
         }
+
+    def download(self, status: ProviderStatus) -> ProviderArtifact:
+        transport = self._require_transport()
+        raw_url = status.raw.get("url") or status.raw.get("download_url")
+        if not isinstance(raw_url, str) or not raw_url.strip():
+            raise ValueError("provider_response_contract_invalid")
+        response = transport.download(raw_url.strip())
+        if not isinstance(response, Mapping):
+            raise ValueError("provider_response_contract_invalid")
+        artifact_value = response.get("value")
+        if not isinstance(artifact_value, str) or not artifact_value.strip():
+            raise ValueError("provider_response_contract_invalid")
+        mime_type = str(response.get("mime_type") or "video/mp4")
+        return ProviderArtifact(
+            media_type=self._media_type,
+            value=artifact_value,
+            provider_task_id=status.provider_task_id,
+            request_fingerprint=status.request_fingerprint,
+            raw={"mime_type": mime_type, "media_type": self._media_type},
+        )
