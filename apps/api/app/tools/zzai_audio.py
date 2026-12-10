@@ -132,6 +132,7 @@ class ZZaiAudioAdapter:
         return httpx.Client(
             timeout=self._timeout,
             follow_redirects=False,
+            headers={"User-Agent": "AdCraft/1.0"},
             transport=self._transport,
         )
 

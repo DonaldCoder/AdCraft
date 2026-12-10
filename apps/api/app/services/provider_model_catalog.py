@@ -1838,7 +1838,7 @@ def _zzai_video_manifest() -> TrustedModelManifest:
     profile = dict(
         _ark_video_profile(
             "zzai:seedance-2.0-mini-t2v",
-            resolutions=("480p",),
+            resolutions=("480p", "720p", "1080p"),
             max_references=9,
         )
     )
@@ -1862,7 +1862,17 @@ def _zzai_video_manifest() -> TrustedModelManifest:
             "release_tier": "default",
             "provider_protocol": "zzai_video",
             "accepted_input_types": ["text", "image"],
+            "max_references": 9,
             "reference_limits": {"image": 9, "video": 0, "audio": 0},
+            "supported_parameters": [
+                "aspect_ratio",
+                "resolution",
+                "duration_seconds",
+                "generate_audio",
+            ],
+            "supported_aspect_ratios": ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"],
+            "supported_resolutions": ["480p", "720p", "1080p"],
+            "duration_range_seconds": [4, 15],
             "supports_native_audio": True,
             "default_parameters": {
                 "duration_seconds": 5,
@@ -1892,6 +1902,8 @@ def _zzai_audio_manifests() -> tuple[TrustedModelManifest, ...]:
             capability_metadata={
                 "provider_protocol": "zzai_audio",
                 "accepted_input_types": ["text"],
+                "supported_parameters": ["duration_seconds"],
+                "default_parameters": {"duration_seconds": 30},
                 "duration_range_seconds": [1, 240],
                 "max_references": 0,
                 "automatic_tier_priority": priority,
