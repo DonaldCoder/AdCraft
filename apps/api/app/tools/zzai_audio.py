@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import logging
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -14,7 +15,10 @@ from app.core.config import Settings
 from app.services.zzai_native_adapter import _validate_public_media_url
 from app.tools.media_provider_protocol import MediaApiError, MediaConfigurationError
 
+logger = logging.getLogger(__name__)
+
 ZZAI_AUDIO_ENDPOINT = "https://api.seedance.nz/v1/audio/generations"
+ZZAI_MUREKA_BGM_MAX_PROMPT_CHARS = 1024
 MAX_REDIRECTS = 5
 
 _MIME_TO_EXT = {
@@ -59,23 +63,35 @@ def validate_zzai_bgm_settings(settings: Settings) -> tuple[str, str]:
     return api_key, endpoint
 
 
+def _truncate_prompt(prompt: str, max_chars: int) -> str:
+    clean = prompt.strip()
+    if len(clean) <= max_chars:
+        return clean
+    clipped = clean[:max_chars].rstrip()
+    for sep in ("\n", ". ", "。", "; ", ", ", " "):
+        idx = clipped.rfind(sep)
+        if idx >= max_chars // 2:
+            return clipped[: idx + (1 if sep in {".", "。"} else 0)].strip()
+    return clipped
+
+
 def build_zzai_audio_payload(prompt: str, model_id: str) -> dict[str, Any]:
     clean_model = model_id.removeprefix("zzai:").strip() or "mureka-v9-bgm"
     clean_prompt = prompt.strip()
     if clean_model == "mureka-v9.5-instrumental":
         return {
             "model": "mureka-v9.5-instrumental",
-            "prompt": clean_prompt[:1024],
+            "prompt": _truncate_prompt(clean_prompt, ZZAI_MUREKA_BGM_MAX_PROMPT_CHARS),
         }
     if clean_model == "doubao-seed-audio-1.5":
         return {
             "model": "doubao-seed-audio-1.5",
-            "prompt": clean_prompt[:5000],
+            "prompt": _truncate_prompt(clean_prompt, 5000),
             "metadata": {"format": "mp3", "sample_rate": "24000"},
         }
     return {
         "model": "mureka-v9-bgm",
-        "prompt": clean_prompt[:2048],
+        "prompt": _truncate_prompt(clean_prompt, ZZAI_MUREKA_BGM_MAX_PROMPT_CHARS),
         "metadata": {"n": 1, "stream": False},
     }
 
@@ -169,10 +185,22 @@ class ZZaiAudioAdapter:
                 raise MediaApiError(f"ZZAI audio submit failed: {exc}", retryable=False) from exc
 
         if response.status_code >= 400:
+            snippet = response.text[:500]
+            logger.warning(
+                "ZZAI audio submit rejected (%s) for model=%s: %s",
+                response.status_code,
+                payload["model"],
+                snippet,
+            )
             raise MediaApiError(
-                f"ZZAI audio submit rejected ({response.status_code}): {response.text[:300]}",
+                f"ZZAI audio submit rejected ({response.status_code}): {snippet[:300]}",
                 status_code=response.status_code,
                 retryable=False,
+                metadata={
+                    "http_status": response.status_code,
+                    "response_text": snippet,
+                    "payload": {"model": payload["model"]},
+                },
             )
         body = response.json()
         data = body.get("data") if isinstance(body, Mapping) and isinstance(body.get("data"), Mapping) else {}

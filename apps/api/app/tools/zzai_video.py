@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
+import logging
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -12,6 +13,8 @@ import httpx
 
 from app.core.config import Settings
 from app.tools.media_provider_protocol import MediaApiError, MediaConfigurationError
+
+logger = logging.getLogger(__name__)
 
 ZZAI_VIDEO_ENDPOINT = "https://api.seedance.nz/v1/videos"
 ZZAI_FILES_UPLOAD_ENDPOINT = "https://api.seedance.nz/v1/files/upload"
@@ -222,10 +225,22 @@ class ZZaiVideoClient:
                 ) from exc
 
             if response.status_code >= 400:
+                snippet = response.text[:500]
+                logger.warning(
+                    "ZZAI video submit rejected (%s) for model=%s: %s",
+                    response.status_code,
+                    model,
+                    snippet,
+                )
                 raise MediaApiError(
-                    f"ZZAI video submit rejected ({response.status_code}): {response.text[:300]}",
+                    f"ZZAI video submit rejected ({response.status_code}): {snippet[:300]}",
                     status_code=response.status_code,
                     retryable=False,
+                    metadata={
+                        "http_status": response.status_code,
+                        "response_text": snippet,
+                        "payload": {"model": model},
+                    },
                 )
             body = response.json()
 
