@@ -1168,10 +1168,25 @@ def create_agent_canvas_runtime(
             source_id=f"planned-storyboard:{plan_document_id}",
         )
         if session is not None and session.journey.stage == "bgm":
-            guidance_advances.submit_fresh_next_action(
-                workflow_id,
-                idempotency_key=f"videos-prepared-next-action:{plan_document_id}",
-            )
+            try:
+                guidance_advances.submit_fresh_next_action(
+                    workflow_id,
+                    idempotency_key=f"videos-prepared-next-action:{plan_document_id}",
+                )
+            except V2PersistenceError as error:
+                if error.code in {
+                    "guidance_state_inconsistent",
+                    "guidance_advance_not_allowed",
+                    "guidance_session_stale",
+                }:
+                    logger.warning(
+                        "Skipping automatic post-storyboard guidance advance for %s (%s): %s",
+                        workflow_id,
+                        error.code,
+                        error.message,
+                    )
+                else:
+                    raise
         return session
 
     storyboard_progression = ProgressiveStoryboardReadyService(
