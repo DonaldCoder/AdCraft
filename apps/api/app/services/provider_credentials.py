@@ -148,6 +148,7 @@ class ProviderCredentialRegistry:
             _volcengine_ark_definition(),
             _openrouter_definition(),
             _minimax_definition(),
+            _zzai_definition(),
             _teamorouter_definition(),
             _fake_definition(),
         )
@@ -1588,6 +1589,32 @@ def _normalize_openrouter_shared_key_mutation(
         shared_value = next(iter(supplied_values))
         return {"text": shared_value, "image": shared_value}, clear_capabilities
     return dict(api_keys), clear_capabilities
+
+
+def _zzai_definition() -> ProviderCredentialDefinition:
+    video_binding = ConsumerCredentialBinding(
+        consumer="video",
+        dotenv_field="ZZAI_API_KEY",
+        settings_field="zzai_api_key",
+        endpoint_field="zzai_video_endpoint",
+        endpoint_dotenv_field="ZZAI_VIDEO_ENDPOINT",
+        test_capability="unsupported",
+    )
+    audio_binding = ConsumerCredentialBinding(
+        consumer="audio",
+        dotenv_field="ZZAI_API_KEY",
+        settings_field="zzai_api_key",
+        endpoint_field="zzai_audio_endpoint",
+        endpoint_dotenv_field="ZZAI_AUDIO_ENDPOINT",
+        test_capability="unsupported",
+    )
+    return ProviderCredentialDefinition(
+        provider_id="zzai",
+        bindings=MappingProxyType({"video": video_binding, "audio": audio_binding}),
+        allowed_test_origins=("https://api.seedance.nz",),
+        display_name="ZZAI",
+        capability_consumers=MappingProxyType({"video": "video", "audio": "audio"}),
+    )
 
 
 def _minimax_definition() -> ProviderCredentialDefinition:

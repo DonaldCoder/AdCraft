@@ -66,6 +66,7 @@ class ProviderModelBootstrapService:
             "tianpuyue",
             "openrouter",
             "minimax",
+            "zzai",
             "teamorouter",
             "fake",
         ):

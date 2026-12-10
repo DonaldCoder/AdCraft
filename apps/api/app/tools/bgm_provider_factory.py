@@ -19,6 +19,7 @@ from app.tools.volcengine_pure_music import (
     VOLCENGINE_BGM_SUBMIT_ACTIONS,
     VolcenginePureMusicAdapter,
 )
+from app.tools.zzai_audio import ZZaiAudioAdapter, validate_zzai_bgm_settings
 
 
 CallbackBaseUrlResolver = Callable[[], str]
@@ -63,6 +64,9 @@ def build_bgm_provider_adapter(
         )
     if provider == "volcengine_ai_music":
         return VolcenginePureMusicAdapter(settings, data_dir)
+    if provider == "zzai":
+        validate_zzai_bgm_settings(settings)
+        return ZZaiAudioAdapter(settings, data_dir)
     raise MediaConfigurationError(
         f"Unsupported BGM_PROVIDER: {settings.bgm_provider or '<empty>'}."
     )
@@ -73,7 +77,7 @@ def normalized_bgm_provider_id(settings: Settings) -> str:
 
 
 def is_supported_bgm_provider(settings: Settings) -> bool:
-    return normalized_bgm_provider_id(settings) in {"tianpuyue", "volcengine_ai_music"}
+    return normalized_bgm_provider_id(settings) in {"tianpuyue", "volcengine_ai_music", "zzai"}
 
 
 def bgm_provider_configuration_error(settings: Settings) -> str | None:
@@ -85,6 +89,9 @@ def bgm_provider_configuration_error(settings: Settings) -> str | None:
             return None
         if provider == "volcengine_ai_music":
             _validate_volcengine_bgm_settings(settings)
+            return None
+        if provider == "zzai":
+            validate_zzai_bgm_settings(settings)
             return None
     except MediaConfigurationError as exc:
         return str(exc)

@@ -524,7 +524,10 @@ class MediaNodeExecutor:
                 delivered_references=delivered_references,
                 optional_input_omissions=optional_input_omissions,
             )
-        if getattr(context.model_resolution, "transport_kind", "") == "minimax_video_native":
+        if getattr(context.model_resolution, "transport_kind", "") in {
+            "minimax_video_native",
+            "zzai_video_native",
+        }:
             return replace(
                 context,
                 delivered_references=delivered_references,
@@ -609,6 +612,7 @@ class MediaNodeExecutor:
             context.model_resolution, "transport_kind", ""
         ) not in {
             "minimax_video_native",
+            "zzai_video_native",
         }:
             return self._execute_seedance_video(self.prepare(context))
         effective_parameters = (

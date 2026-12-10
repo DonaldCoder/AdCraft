@@ -318,7 +318,13 @@ export class PiStructuredTransportRouter {
     }
     structuredAttempts = 2;
     const repair = await this.#executeOnce(
-      repairPayload(input, validation, value, primary.response.choices?.[0]?.message?.content),
+      repairPayload(
+        input,
+        validation,
+        value,
+        primary.response.choices?.[0]?.message?.content
+          || matchingToolCall(primary.response)?.function?.arguments,
+      ),
       input,
       "structured_repair",
       ++presentationAttempt.value,
@@ -1092,6 +1098,45 @@ function boundedProviderTrace(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value.slice(0, 160) : null;
 }
 
+export function needsToolResultEnvelope(
+  schema: Readonly<Record<string, unknown>>,
+): boolean {
+  return (
+    schema.type !== "object"
+    && (Array.isArray(schema.oneOf) || Array.isArray(schema.anyOf))
+  );
+}
+
+export function toolParametersSchema(
+  schema: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  if (!needsToolResultEnvelope(schema)) return schema;
+  const { $defs, ...valueSchema } = schema;
+  return {
+    type: "object",
+    properties: { result: valueSchema },
+    required: ["result"],
+    additionalProperties: false,
+    ...($defs ? { $defs } : {}),
+  };
+}
+
+export function toolResultValue(
+  schema: Readonly<Record<string, unknown>>,
+  value: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  if (!value || !needsToolResultEnvelope(schema)) return value;
+  if (!("result" in value)) return value;
+  const unwrapped = value.result;
+  if (typeof unwrapped === "string") {
+    return parseObject(unwrapped);
+  }
+  if (unwrapped && typeof unwrapped === "object" && !Array.isArray(unwrapped)) {
+    return unwrapped as Readonly<Record<string, unknown>>;
+  }
+  return undefined;
+}
+
 export function buildPrimaryStructuredCompletionRequest(
   input: Pick<
     StructuredTransportRunInput,
@@ -1146,7 +1191,7 @@ export function buildPrimaryStructuredCompletionRequest(
         function: {
           name: "submit_structured_result",
           description: "Submit the final validated result for this operation.",
-          parameters: input.schema,
+          parameters: toolParametersSchema(input.schema),
         },
       },
     ],
@@ -1184,7 +1229,7 @@ function primaryValue(
     input.credential.execution_policy.structured_transport,
   )
     ? repairContent(response)
-    : primaryToolArguments(response);
+    : toolResultValue(input.schema, primaryToolArguments(response));
 }
 
 function missingOutputValidation(

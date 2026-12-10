@@ -40,6 +40,7 @@ from app.services.provider_model_bootstrap import ProviderModelBootstrapService
 from app.services.agent_run_context_registry import validate_video_agent_operation_context
 from app.services.agent_operation_policy import (
     AgentRunRequestFactory,
+    apply_agent_model_output_token_headroom,
     apply_agent_thinking_mode,
 )
 from app.services.v2_pi_agent_context import isolate_agent_input_payload
@@ -751,29 +752,31 @@ def _freeze_agent_model(
             },
         }
     )
-    if default.thinking_mode != "enabled":
-        operation_policy = AgentOperationPolicyV2.model_validate(
-            request.audit_metadata.get("agent_operation_policy")
-        )
+    operation_policy_raw = request.audit_metadata.get("agent_operation_policy")
+    if isinstance(operation_policy_raw, dict):
+        operation_policy = AgentOperationPolicyV2.model_validate(operation_policy_raw)
         adjusted = apply_agent_thinking_mode(operation_policy, default.thinking_mode)
-        run_policy = request.policy.model_copy(
-            update={
-                "reasoning_mode": adjusted.reasoning_mode,
-                "enable_thinking": adjusted.enable_thinking,
-                "thinking_budget_tokens": adjusted.thinking_budget_tokens,
-            }
-        )
-        request = request.model_copy(
-            update={
-                "policy": run_policy,
-                "audit_metadata": {
-                    **request.audit_metadata,
-                    "model_default_thinking_mode": default.thinking_mode,
-                    "agent_operation_policy": adjusted.model_dump(mode="json"),
-                    "agent_run_policy": run_policy.model_dump(mode="json"),
-                },
-            }
-        )
+        adjusted = apply_agent_model_output_token_headroom(adjusted, default.model_ref)
+        if adjusted != operation_policy:
+            run_policy = request.policy.model_copy(
+                update={
+                    "reasoning_mode": adjusted.reasoning_mode,
+                    "enable_thinking": adjusted.enable_thinking,
+                    "thinking_budget_tokens": adjusted.thinking_budget_tokens,
+                    "max_output_tokens": adjusted.max_output_tokens,
+                }
+            )
+            request = request.model_copy(
+                update={
+                    "policy": run_policy,
+                    "audit_metadata": {
+                        **request.audit_metadata,
+                        "model_default_thinking_mode": default.thinking_mode,
+                        "agent_operation_policy": adjusted.model_dump(mode="json"),
+                        "agent_run_policy": run_policy.model_dump(mode="json"),
+                    },
+                }
+            )
     return request
 
 

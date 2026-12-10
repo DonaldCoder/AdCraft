@@ -579,6 +579,31 @@ def _video_capability_metadata(
 
 _TRUSTED_MANIFESTS = (
     TrustedModelManifest(
+        provider_id="volcengine_ark",
+        provider_model_id="deepseek-v4.1-flash",
+        display_name="DeepSeek V4.1 Flash",
+        capability="text",
+        capability_metadata={
+            "agent_compatible": True,
+            "adapter_id": "volcengine_ark-pi-agent-v1",
+            "adapter_revision": "volcengine_ark-pi-agent-v1",
+            "transport_kind": "pi_native_openai_compatible",
+            "capability_revision": "volcengine-ark-deepseek-v4.1-flash-agent-v2",
+            "provider_protocol": "openai_compatible",
+            "accepted_input_types": ["text"],
+            "supports_structured_output": True,
+            "supports_tool_calls": True,
+            "supports_streaming": True,
+            "supports_streamed_tool_calls": False,
+            "supports_reasoning_controls": True,
+            "supported_thinking_modes": ["disabled", "enabled"],
+            "thinking_format": "none",
+            "reasoning_control": "ark_thinking",
+            "structured_transport": "non_streaming_tool_call",
+            "default_max_output_tokens": 16384,
+        },
+    ),
+    TrustedModelManifest(
         provider_id="siliconflow",
         provider_model_id="zai-org/GLM-5.2",
         display_name="GLM-5.2",
@@ -1313,6 +1338,7 @@ class ProviderModelCatalogService:
                 "tianpuyue",
                 "openrouter",
                 "minimax",
+                "zzai",
                 "teamorouter",
                 "fake",
             )
@@ -1775,6 +1801,124 @@ def _trusted_projection(
     }
 
 
+def _agent_plan_alias(
+    manifests: tuple[TrustedModelManifest, ...],
+    source_id: str,
+    alias: str,
+) -> TrustedModelManifest:
+    source = next(
+        manifest
+        for manifest in manifests
+        if manifest.provider_id == "volcengine_ark" and manifest.provider_model_id == source_id
+    )
+    metadata = dict(source.capability_metadata)
+    adapter_profile = metadata.get("adapter_profile")
+    if isinstance(adapter_profile, Mapping):
+        updated_profile = dict(adapter_profile)
+        updated_profile["model_ref"] = f"volcengine_ark:{alias}"
+        metadata["adapter_profile"] = updated_profile
+    if alias == "doubao-seedream-5.5":
+        metadata["supported_sizes_by_aspect_ratio"] = {
+            "1:1": "1920x1920",
+            "16:9": "2560x1440",
+            "9:16": "1440x2560",
+            "4:3": "2304x1728",
+            "3:4": "1728x2304",
+        }
+    return TrustedModelManifest(
+        provider_id="volcengine_ark",
+        provider_model_id=alias,
+        display_name=source.display_name,
+        capability=source.capability,
+        capability_metadata=metadata,
+    )
+
+
+def _zzai_video_manifest() -> TrustedModelManifest:
+    profile = dict(
+        _ark_video_profile(
+            "zzai:seedance-2.0-mini-t2v",
+            resolutions=("480p",),
+            max_references=9,
+        )
+    )
+    profile.update(
+        {
+            "adapter_id": "zzai-video-native",
+            "transport_kind": "zzai_video_native",
+            "adapter_revision": "zzai-video-native-v1",
+            "release_tier": "default",
+        }
+    )
+    return TrustedModelManifest(
+        provider_id="zzai",
+        provider_model_id="seedance-2.0-mini-t2v",
+        display_name="Seedance 2.0 Mini (ZZAI)",
+        capability="video",
+        capability_metadata={
+            "adapter_id": "zzai-video-native",
+            "adapter_revision": "zzai-video-native-v1",
+            "transport_kind": "zzai_video_native",
+            "release_tier": "default",
+            "provider_protocol": "zzai_video",
+            "accepted_input_types": ["text", "image"],
+            "reference_limits": {"image": 9, "video": 0, "audio": 0},
+            "supports_native_audio": True,
+            "default_parameters": {
+                "duration_seconds": 5,
+                "resolution": "480p",
+                "aspect_ratio": "16:9",
+                "generate_audio": False,
+            },
+            "supports_provider_idempotency_token": True,
+            "supports_remote_task_lookup": True,
+            "adapter_profile": profile,
+        },
+    )
+
+
+def _zzai_audio_manifests() -> tuple[TrustedModelManifest, ...]:
+    specs = (
+        ("mureka-v9-bgm", "Mureka V9 BGM (ZZAI)", 1),
+        ("mureka-v9.5-instrumental", "Mureka V9.5 Instrumental (ZZAI)", 2),
+        ("doubao-seed-audio-1.5", "Doubao Seed Audio 1.5 (ZZAI)", 3),
+    )
+    return tuple(
+        TrustedModelManifest(
+            provider_id="zzai",
+            provider_model_id=model_id,
+            display_name=display_name,
+            capability="audio",
+            capability_metadata={
+                "provider_protocol": "zzai_audio",
+                "accepted_input_types": ["text"],
+                "duration_range_seconds": [1, 240],
+                "max_references": 0,
+                "automatic_tier_priority": priority,
+            },
+        )
+        for model_id, display_name, priority in specs
+    )
+
+
+_TRUSTED_MANIFESTS = _TRUSTED_MANIFESTS + (
+    _agent_plan_alias(_TRUSTED_MANIFESTS, "doubao-seed-2-0-mini-260428", "doubao-seed-2.0-mini"),
+    _agent_plan_alias(_TRUSTED_MANIFESTS, "doubao-seedream-5-5-261028", "doubao-seedream-5.5"),
+    _zzai_video_manifest(),
+    *_zzai_audio_manifests(),
+)
+
+
+def _normalize_projection_value(value: Any) -> Any:
+    if isinstance(value, tuple):
+        return [_normalize_projection_value(item) for item in value]
+    if isinstance(value, list):
+        return [_normalize_projection_value(item) for item in value]
+    if isinstance(value, Mapping):
+        return {key: _normalize_projection_value(item) for key, item in value.items()}
+    return value
+
+
 def _trusted_projection_changed(
     existing: ProviderModelRecord | None,
     projected: Mapping[str, Any],
@@ -1784,7 +1928,7 @@ def _trusted_projection_changed(
     if existing.source != "built_in":
         return False
     return any(
-        current != projected[key]
+        _normalize_projection_value(current) != _normalize_projection_value(projected[key])
         for key, current in (
             ("display_name", existing.display_name),
             ("capability", existing.capability),

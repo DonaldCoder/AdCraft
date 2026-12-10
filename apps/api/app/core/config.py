@@ -108,6 +108,9 @@ class Settings:
     openrouter_text_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_image_base_url: str = "https://openrouter.ai/api/v1"
     minimax_api_key: str | None = None
+    zzai_api_key: str | None = None
+    zzai_video_endpoint: str | None = "https://api.seedance.nz/v1/videos"
+    zzai_audio_endpoint: str | None = "https://api.seedance.nz/v1/audio/generations"
     minimax_base_url: str | None = None
     teamorouter_api_key: str | None = None
     teamorouter_base_url: str = "https://api.teamorouter.com/v1"
@@ -277,6 +280,9 @@ class Settings:
                 cls.openrouter_image_base_url,
             ),
             minimax_api_key=os.getenv("MINIMAX_API_KEY") or None,
+            zzai_api_key=os.getenv("ZZAI_API_KEY") or None,
+            zzai_video_endpoint=os.getenv("ZZAI_VIDEO_ENDPOINT") or cls.zzai_video_endpoint,
+            zzai_audio_endpoint=os.getenv("ZZAI_AUDIO_ENDPOINT") or cls.zzai_audio_endpoint,
             minimax_base_url=os.getenv("MINIMAX_BASE_URL") or None,
             teamorouter_api_key=os.getenv("TEAMOROUTER_API_KEY") or None,
             teamorouter_base_url=os.getenv(

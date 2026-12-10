@@ -893,6 +893,14 @@ def _storyboard_sequence_window_violations(
                         actual=actual,
                     )
                 )
+        if index > 0 and not str(segment.get("continuity_from_previous") or "").strip():
+            violations.append(
+                StructuredViolation(
+                    code="storyboard_sequence_continuity_missing",
+                    message="Storyboard segments after segment 1 must include a non-empty continuity_from_previous handoff.",
+                    field_path=f"segments.{index}.continuity_from_previous",
+                )
+            )
     return tuple(violations)
 
 
@@ -1028,6 +1036,31 @@ def _canonicalize_profile_value(
     context: dict[str, Any],
     value: dict[str, Any],
 ) -> dict[str, Any]:
+    if profile == "storyboard_sequence_window_parity_v1":
+        segments = value.get("segments")
+        if isinstance(segments, list) and len(segments) > 1:
+            changed = False
+            next_segments = list(segments)
+            for idx in range(1, len(next_segments)):
+                seg = next_segments[idx]
+                prev = next_segments[idx - 1]
+                if not isinstance(seg, dict) or not isinstance(prev, dict):
+                    continue
+                if str(seg.get("continuity_from_previous") or "").strip():
+                    continue
+                prev_end_state = str(prev.get("end_state") or "").strip()
+                if prev_end_state:
+                    prev_order = prev.get("order") or idx
+                    next_segments[idx] = {
+                        **seg,
+                        "continuity_from_previous": (
+                            f"Continues from segment {prev_order} closing state: {prev_end_state}"
+                        )[:2_048],
+                    }
+                    changed = True
+            if changed:
+                value = {**value, "segments": next_segments}
+        return value
     if profile != "front_desk_core_v1":
         return value
     if value.get("intent") not in {"ready_for_workflow", "ad_request"}:

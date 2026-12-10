@@ -102,6 +102,8 @@ PROVIDER_REFERENCE_DELIVERY_MODES: dict[str, set[str]] = {
     "dev-placeholder-image": {"image_url", "data_url"},
     "dev_placeholder_video": {"image_url", "data_url"},
     "dev-placeholder-video": {"image_url", "data_url"},
+    "zzai": {"image_url", "data_url"},
+    "zzai_video": {"image_url", "data_url"},
 }
 
 CANVAS_PROTOCOL_REFERENCE_DELIVERY_MODES: dict[str, frozenset[str]] = {
@@ -119,6 +121,8 @@ CANVAS_PROTOCOL_REFERENCE_DELIVERY_MODES: dict[str, frozenset[str]] = {
     "openai_compatible": frozenset(),
     "openai_images": frozenset({"data_url"}),
     "tianpuyue_audio": frozenset(),
+    "zzai_video": frozenset({"image_url", "data_url"}),
+    "zzai_audio": frozenset(),
 }
 
 
@@ -801,7 +805,33 @@ class V2ProviderReferenceInputDeliveryService:
                     "rendition_height": height,
                 }
             )
-        return None
+        from app.services.reference_image_payload import (
+            ReferenceImageEncodingError,
+            bounded_reference_image_data_url,
+        )
+
+        try:
+            bounded_url = bounded_reference_image_data_url(
+                source_path,
+                max_bytes=byte_limit,
+                ffmpeg_path=getattr(self._settings, "ffmpeg_path", "ffmpeg") or "ffmpeg",
+            )
+        except ReferenceImageEncodingError:
+            return None
+        bounded_bytes = len(bounded_url.encode("utf-8"))
+        return original.model_copy(
+            update={
+                "mime_type": "image/png",
+                "provider_input_type": "data_url",
+                "provider_input_value": bounded_url,
+                "source": "local_file",
+                "byte_count": bounded_bytes,
+                "rendition_kind": rendition_kind,
+                "source_checksum": version.sha256,
+                "source_byte_count": version.size_bytes,
+                "source_mime_type": version.mime_type,
+            }
+        )
 
     def _deliver_canvas_version(
         self,

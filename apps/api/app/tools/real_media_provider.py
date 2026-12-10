@@ -269,23 +269,37 @@ class RealMediaProvider:
         self._validate_settings()
 
     def _validate_settings(self) -> None:
-        required_values = [
-            ("VIDEO_GENERATION_API_KEY", self._settings.video_generation_api_key),
-            ("VIDEO_GENERATION_ENDPOINT", self._settings.video_generation_endpoint),
+        video_provider = str(getattr(self._settings, "video_generation_provider", "") or "").strip().lower()
+        bgm_provider = str(self._settings.bgm_provider or "").strip().lower()
+        required_values: list[tuple[str, str | None]] = [
             ("IMAGE_GENERATION_API_KEY", self._settings.image_generation_api_key),
             ("IMAGE_GENERATION_ENDPOINT", self._settings.image_generation_endpoint),
         ]
-        if not self._settings.skip_audio_agents:
+        if video_provider == "zzai":
+            required_values.append(("ZZAI_API_KEY", self._settings.zzai_api_key))
+        else:
             required_values.extend(
                 [
-                    ("SOUND_EFFECTS_API_KEY", self._settings.sound_effects_api_key),
-                    ("SOUND_EFFECTS_ENDPOINT", self._settings.sound_effects_endpoint),
-                    ("TTS_API_KEY", self._settings.tts_api_key),
-                    ("TTS_ENDPOINT", self._settings.tts_endpoint),
-                    ("BGM_API_KEY", self._settings.bgm_api_key),
-                    ("BGM_ENDPOINT", self._settings.bgm_endpoint),
+                    ("VIDEO_GENERATION_API_KEY", self._settings.video_generation_api_key),
+                    ("VIDEO_GENERATION_ENDPOINT", self._settings.video_generation_endpoint),
                 ]
             )
+        if not self._settings.skip_audio_agents:
+            if bgm_provider == "zzai":
+                from app.tools.zzai_audio import validate_zzai_bgm_settings
+
+                validate_zzai_bgm_settings(self._settings)
+            else:
+                required_values.extend(
+                    [
+                        ("SOUND_EFFECTS_API_KEY", self._settings.sound_effects_api_key),
+                        ("SOUND_EFFECTS_ENDPOINT", self._settings.sound_effects_endpoint),
+                        ("TTS_API_KEY", self._settings.tts_api_key),
+                        ("TTS_ENDPOINT", self._settings.tts_endpoint),
+                        ("BGM_API_KEY", self._settings.bgm_api_key),
+                        ("BGM_ENDPOINT", self._settings.bgm_endpoint),
+                    ]
+                )
         for name, value in required_values:
             if not value:
                 raise MediaConfigurationError(f"Real media mode is enabled, but {name} is missing.")
@@ -935,6 +949,19 @@ class RealMediaProvider:
         bgm_plan: dict[str, Any],
         workflow_id: str,
     ) -> dict[str, Any]:
+        if str(self._settings.bgm_provider or "").strip().lower() == "zzai":
+            from app.tools.zzai_audio import ZZaiAudioAdapter
+
+            zzai_adapter = ZZaiAudioAdapter(self._settings, self._settings.media_data_dir)
+            asset = zzai_adapter.generate_bgm_audio(bgm_plan, workflow_id)
+            return {
+                "provider": "zzai",
+                "model": asset.get("model_id") or self._settings.bgm_model,
+                "asset_id": "bgm-audio",
+                "assets": [asset],
+                "output_assets": [asset],
+                "status": asset.get("status", "submitted"),
+            }
         adapter = LegacyBgmAdapter(
             self._settings,
             self._settings.media_data_dir,
@@ -957,6 +984,16 @@ class RealMediaProvider:
         provider_payload: dict[str, Any],
         download_media: bool = True,
     ) -> dict[str, Any]:
+        if str(self._settings.bgm_provider or "").strip().lower() == "zzai":
+            from app.tools.zzai_audio import ZZaiAudioAdapter
+
+            zzai_adapter = ZZaiAudioAdapter(self._settings, self._settings.media_data_dir)
+            return zzai_adapter.retrieve_bgm_audio_task(
+                task_id,
+                workflow_id=workflow_id,
+                provider_payload=provider_payload,
+                download_media=download_media,
+            )
         adapter = LegacyBgmAdapter(
             self._settings,
             self._settings.media_data_dir,

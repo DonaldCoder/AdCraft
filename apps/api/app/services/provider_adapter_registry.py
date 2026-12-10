@@ -143,6 +143,10 @@ def _adapter_for_profile(
         )
     if profile.transport_kind == "minimax_video_native":
         return MiniMaxVideoAdapter(provider_model_id=provider_model_id)
+    if profile.transport_kind == "zzai_video_native":
+        from app.services.zzai_native_adapter import ZZaiNativeAdapter
+
+        return ZZaiNativeAdapter(profile, settings=settings)
     if profile.transport_kind in {"ark_image_native", "ark_video_native"}:
         return ArkMediaAdapter(profile)
     raise ValueError("provider_adapter_profile_invalid")

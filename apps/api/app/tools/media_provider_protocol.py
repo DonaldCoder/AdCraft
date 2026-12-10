@@ -17,9 +17,23 @@ class MediaConfigurationError(RuntimeError):
 class MediaApiError(ValueError):
     """Raised when a real media API returns an error response."""
 
-    def __init__(self, message: str, metadata: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        message: str,
+        metadata: dict[str, Any] | None = None,
+        *,
+        status_code: int | None = None,
+        retryable: bool | None = None,
+    ) -> None:
         super().__init__(message)
-        self.metadata = metadata
+        merged = dict(metadata or {})
+        if status_code is not None:
+            merged.setdefault("status_code", status_code)
+        if retryable is not None:
+            merged.setdefault("retryable", retryable)
+        self.metadata = merged
+        self.status_code = merged.get("status_code")
+        self.retryable = merged.get("retryable")
 
 
 class MediaProvider(Protocol):

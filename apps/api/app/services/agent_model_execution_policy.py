@@ -166,6 +166,8 @@ def resolve_agent_model_execution_policy(
             and operation_policy.operation in _GLM53_HIGH_OPERATION_OVERRIDES
         ):
             reasoning_effort = "high"
+        elif model_ref == "volcengine_ark:deepseek-v4.1-flash" and reasoning_effort is None:
+            reasoning_effort = "low"
     if (
         model_ref == "volcengine_ark:glm-5-3-flash-260828"
         and reasoning_control == "ark_thinking"

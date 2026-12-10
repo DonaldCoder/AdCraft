@@ -28,6 +28,7 @@ ProviderTransportKindV1 = Literal[
     "ark_image_native",
     "ark_video_native",
     "minimax_video_native",
+    "zzai_video_native",
     "tianpuyue_audio_native",
     "fake",
 ]

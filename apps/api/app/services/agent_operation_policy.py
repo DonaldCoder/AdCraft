@@ -418,6 +418,7 @@ class AgentRunRequestFactory:
             context=context,
         )
         operation_policy = apply_agent_thinking_mode(operation_policy, thinking_mode)
+        operation_policy = apply_agent_model_output_token_headroom(operation_policy, model_ref)
         run_policy = AgentRunPolicy(
             operation_policy_id=operation_policy.policy_id,
             operation_class=operation_policy.policy_class,
@@ -551,6 +552,29 @@ def apply_agent_thinking_mode(
             "enable_thinking": False,
             "thinking_budget_tokens": None,
         }
+    )
+
+
+def apply_agent_model_output_token_headroom(
+    operation_policy: AgentOperationPolicyV2,
+    model_ref: str | None,
+) -> AgentOperationPolicyV2:
+    """Reserve extra output token headroom for models whose reasoning tokens count against max_tokens."""
+
+    if (
+        model_ref != "volcengine_ark:deepseek-v4.1-flash"
+        or not operation_policy.enable_thinking
+    ):
+        return operation_policy
+    required_max_output_tokens = max(
+        operation_policy.max_output_tokens
+        + (operation_policy.thinking_budget_tokens or 4_096),
+        8_192,
+    )
+    if required_max_output_tokens <= operation_policy.max_output_tokens:
+        return operation_policy
+    return operation_policy.model_copy(
+        update={"max_output_tokens": required_max_output_tokens}
     )
 
 
