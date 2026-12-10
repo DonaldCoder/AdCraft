@@ -775,14 +775,7 @@ class BrandCapabilityInvocationService:
         state = BrandQuestionState(self._database)
         with self._database.engine.begin() as connection:
             state.claim(connection, brand_id, form.revision)
-            context_matches = (
-                state.context.read_in_transaction(connection, brand_id).digest
-                == form.context_digest
-            )
-            if not context_matches and not self._has_recoverable_more_options_submission(
-                connection, brand_id, form.form_id
-            ):
-                raise stale_context()
+            live_context = state.context.read_in_transaction(connection, brand_id)
             journey = self._repository.get_journey_in_transaction(connection, brand_id)
             if (
                 journey is None
@@ -806,7 +799,8 @@ class BrandCapabilityInvocationService:
                 target_type="brand_form",
                 target_id=form.form_id,
                 detail={
-                    "context_digest": form.context_digest,
+                    "context_digest": live_context.digest,
+                    "submitted_form_context_digest": form.context_digest,
                     "row_count": len(values),
                     "requested_more_options": requested_slot_ids,
                 },
