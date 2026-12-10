@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 ZZAI_VIDEO_ENDPOINT = "https://api.seedance.nz/v1/videos"
 ZZAI_FILES_UPLOAD_ENDPOINT = "https://api.seedance.nz/v1/files/upload"
 ZZAI_MAX_UPLOAD_BYTES = 30 * 1024 * 1024
+ZZAI_VIDEO_MAX_PROMPT_CHARS = 20_000
 _ALLOWED_IMAGE_MIMES = {
     "image/png": "png",
     "image/jpeg": "jpg",
@@ -88,6 +89,38 @@ def _validate_reference_http_url(url: str) -> str:
 def _normalize_zzai_status(raw: Any) -> str:
     text = str(raw or "").strip().lower()
     return _STATUS_MAP.get(text, "running")
+
+
+def _fit_zzai_video_prompt(prompt: str, max_chars: int = ZZAI_VIDEO_MAX_PROMPT_CHARS) -> str:
+    clean = prompt.strip()
+    if len(clean) <= max_chars:
+        return clean
+    # Drop duplicated "Structured role content:" section first while preserving
+    # Creative prompt, reference semantics, and target output style.
+    marker = "\nStructured role content:\n"
+    if marker in clean:
+        head, tail = clean.split(marker, 1)
+        for next_marker in (
+            "\nVideo reference-use semantics:\n",
+            "\nAuthoritative bound reference identities:\n",
+            "\nExplicit references:\n",
+            "\nAuthoritative target output style",
+        ):
+            idx = tail.find(next_marker)
+            if idx != -1:
+                candidate = f"{head.rstrip()}\n{tail[idx:].lstrip()}"
+                if len(candidate) <= max_chars:
+                    return candidate
+                clean = candidate
+                break
+    if len(clean) <= max_chars:
+        return clean
+    clipped = clean[:max_chars].rstrip()
+    for sep in ("\n\n", "\n", ". ", "。", "; ", " "):
+        idx = clipped.rfind(sep)
+        if idx >= max_chars // 2:
+            return clipped[: idx + (1 if sep in {".", "。"} else 0)].strip()
+    return clipped
 
 
 class ZZaiVideoClient:
@@ -178,6 +211,7 @@ class ZZaiVideoClient:
             prompt = "\n".join(prompt_parts).strip() or str(payload.get("prompt") or "").strip()
             if not prompt:
                 raise MediaApiError("ZZAI video submission requires a non-empty prompt.", retryable=False)
+            prompt = _fit_zzai_video_prompt(prompt)
 
             base_model = str(payload.get("model") or "seedance-2.0-mini-t2v").strip()
             if base_model.endswith("-t2v") or base_model.endswith("-multi"):
