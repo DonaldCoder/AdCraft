@@ -270,12 +270,17 @@ class RealMediaProvider:
 
     def _validate_settings(self) -> None:
         video_provider = str(getattr(self._settings, "video_generation_provider", "") or "").strip().lower()
+        use_zzai_video = video_provider == "zzai" or (
+            not video_provider
+            and bool(self._settings.zzai_api_key)
+            and not self._settings.video_generation_api_key
+        )
         bgm_provider = str(self._settings.bgm_provider or "").strip().lower()
         required_values: list[tuple[str, str | None]] = [
             ("IMAGE_GENERATION_API_KEY", self._settings.image_generation_api_key),
             ("IMAGE_GENERATION_ENDPOINT", self._settings.image_generation_endpoint),
         ]
-        if video_provider == "zzai":
+        if use_zzai_video:
             required_values.append(("ZZAI_API_KEY", self._settings.zzai_api_key))
         else:
             required_values.extend(

@@ -2520,11 +2520,23 @@ class V2ProviderExecutor:
             or not self._settings.image_generation_endpoint
         ):
             return "Real image provider requires IMAGE_GENERATION_API_KEY and IMAGE_GENERATION_ENDPOINT."
-        if media_type == "video" and (
-            not self._settings.video_generation_api_key
-            or not self._settings.video_generation_endpoint
-        ):
-            return "Real video provider requires VIDEO_GENERATION_API_KEY and VIDEO_GENERATION_ENDPOINT."
+        if media_type == "video":
+            video_provider = (
+                str(getattr(self._settings, "video_generation_provider", "") or "").strip().lower()
+            )
+            use_zzai_video = video_provider == "zzai" or (
+                not video_provider
+                and bool(self._settings.zzai_api_key)
+                and not self._settings.video_generation_api_key
+            )
+            if use_zzai_video:
+                if not self._settings.zzai_api_key:
+                    return "Real ZZAI video provider requires ZZAI_API_KEY."
+            elif (
+                not self._settings.video_generation_api_key
+                or not self._settings.video_generation_endpoint
+            ):
+                return "Real video provider requires VIDEO_GENERATION_API_KEY and VIDEO_GENERATION_ENDPOINT."
         if (
             media_type == "audio"
             and self._uses_default_provider_factory
