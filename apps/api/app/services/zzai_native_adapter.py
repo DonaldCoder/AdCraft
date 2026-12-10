@@ -148,7 +148,7 @@ class ZZaiNativeAdapter(ProviderNativeAdapter):
         )
         super().__init__(transport=resolved_transport)
 
-    def _validate_parameters(self, parameters: Mapping[str, Any]) -> list[str]:
+    def _validate_parameters(self, parameters: Mapping[str, Any]) -> tuple[str, ...]:
         errors: list[str] = []
         if "generate_audio" in parameters and not isinstance(parameters["generate_audio"], bool):
             errors.append("provider_parameter_invalid")
@@ -158,18 +158,21 @@ class ZZaiNativeAdapter(ProviderNativeAdapter):
                 errors.append("provider_parameter_invalid")
             elif isinstance(duration, float) and not duration.is_integer():
                 errors.append("provider_parameter_invalid")
-        return errors
+        return tuple(errors)
 
-    def _validate_references(self, references: tuple[CanonicalProviderReference, ...]) -> list[str]:
+    def _validate_references(
+        self,
+        references: tuple[CanonicalProviderReference, ...],
+    ) -> tuple[str, ...]:
         errors: list[str] = []
         for ref in references:
-            if ref.delivery_mode not in {"data_url", "image_url"}:
+            if ref.input_type not in {"data_url", "image_url"}:
                 errors.append("reference_delivery_mode_unsupported")
-            elif ref.delivery_mode == "data_url" and not ref.value.startswith("data:image/"):
+            elif ref.input_type == "data_url" and not ref.value.startswith("data:image/"):
                 errors.append("reference_value_invalid")
-            elif ref.delivery_mode == "image_url" and not ref.value.startswith(("http://", "https://")):
+            elif ref.input_type == "image_url" and not ref.value.startswith(("http://", "https://")):
                 errors.append("reference_value_invalid")
-        return errors
+        return tuple(errors)
 
     def _compile_payload(self, request: CanonicalProviderRequest) -> dict[str, Any]:
         params = dict(request.parameters)

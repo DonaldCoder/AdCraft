@@ -14,10 +14,27 @@ function executionErrorMessage(message: string): string {
   }
   const hint = detail.match(/^user_action=(.+)$/m)?.[1]?.trim();
   if (hint) return hint.length > 320 ? `${hint.slice(0, 319)}…` : hint;
-  if (/media_api_failed:|\b(?:endpoint|response_body|payload)=/.test(message) || message.length > 500) {
-    return "Generation failed. Check the provider settings before running this node again.";
+  if (/media_api_failed:|\b(?:endpoint|response_body|payload)=/.test(message)) {
+    const cleaned = detail.trim();
+    return cleaned.length > 480 ? `${cleaned.slice(0, 479)}…` : (cleaned || "Generation failed. Check the provider settings before running this node again.");
   }
-  return message.trim() || "Generation failed.";
+  const trimmed = message.trim();
+  if (trimmed.length > 480) return `${trimmed.slice(0, 479)}…`;
+  return trimmed || "Generation failed.";
+}
+
+function isCuratedNotice(message: string): boolean {
+  return message === REFERENCE_IMAGE_REJECTION_MESSAGE || /\bSetLimitExceeded\b/i.test(message);
+}
+
+function executionErrorMeta(executionError?: CanvasNodeErrorV2 | null, message?: string | null): string | null {
+  if (!executionError || (message && isCuratedNotice(message))) return null;
+  const parts: string[] = [];
+  if (executionError.code) parts.push(`code: ${executionError.code}`);
+  if (executionError.field_path) parts.push(`field: ${executionError.field_path}`);
+  if (executionError.violation_category) parts.push(`category: ${executionError.violation_category}`);
+  if (executionError.retryable) parts.push("retryable");
+  return parts.length ? parts.join(" · ") : null;
 }
 
 export function NodeWorkbenchError({ draft, executionError }: {
@@ -58,14 +75,20 @@ export function NodeWorkbenchError({ draft, executionError }: {
       : null;
   }
   const action = draft.error ? draft.errorAction : null;
+  const errorMeta = draft.error ? null : executionErrorMeta(executionError, message);
   return (
     <NodeWorkbenchFeedback>
-      <p className="agent-node-workbench__error" role="alert">
+      <div className="agent-node-workbench__error" role="alert">
         <span>{message === REFERENCE_IMAGE_REJECTION_MESSAGE ? t(REFERENCE_IMAGE_REJECTION_MESSAGE) : message}</span>
+        {errorMeta ? (
+          <div style={{ fontSize: "11px", opacity: 0.8, marginTop: "4px", fontFamily: "monospace" }}>
+            {errorMeta}
+          </div>
+        ) : null}
         {action === "open_api_space" ? <Link to="/api-space">{t("Configure provider")}</Link> : null}
         {action === "sync_models" ? <Link to="/api-space">{t("Sync models")}</Link> : null}
         {action === "choose_model" ? <span> {t("Choose a compatible model below.")}</span> : null}
-      </p>
+      </div>
     </NodeWorkbenchFeedback>
   );
 }

@@ -289,6 +289,45 @@ def _provider_submit_diagnostics(
     return diagnostics, provider_message if isinstance(provider_message, str) else None
 
 
+def _format_provider_error_message(
+    exc: MediaApiError,
+    *,
+    diagnostics: Mapping[str, Any],
+    provider_message: str | None,
+    payload: Mapping[str, Any],
+) -> str:
+    detail = provider_message
+    if not detail:
+        raw_exc = _bounded_provider_error_message(
+            str(exc),
+            _request_prompt_values((dict(payload),)),
+        )
+        detail = raw_exc.strip() if raw_exc and raw_exc.strip() else "Provider request failed."
+    prefix_parts: list[str] = []
+    provider_id = str(payload.get("provider_id") or "").strip()
+    model_id = str(
+        (diagnostics.get("request_summary") or {}).get("model")
+        or payload.get("provider_model_id")
+        or payload.get("model")
+        or ""
+    ).strip()
+    if provider_id and model_id and not model_id.startswith(f"{provider_id}:"):
+        prefix_parts.append(f"{provider_id}:{model_id}")
+    elif model_id or provider_id:
+        prefix_parts.append(model_id or provider_id)
+    http_status = diagnostics.get("http_status") or exc.status_code
+    if isinstance(http_status, int) and not isinstance(http_status, bool):
+        status_label = f"HTTP {http_status}"
+        if status_label not in detail and f"({http_status})" not in detail:
+            prefix_parts.append(status_label)
+    provider_code = diagnostics.get("provider_error_code")
+    if isinstance(provider_code, str) and provider_code.strip() and provider_code not in detail:
+        prefix_parts.append(provider_code.strip())
+    if prefix_parts:
+        return f"[{' · '.join(prefix_parts)}] {detail}"
+    return detail
+
+
 def _provider_failure_details(
     *,
     media_type: WorkflowMediaTypeV2,
@@ -779,12 +818,18 @@ class V2ProviderExecutor:
             )
         except MediaApiError as exc:
             diagnostics, provider_message = _provider_submit_diagnostics(payload, exc.metadata)
+            formatted_message = _format_provider_error_message(
+                exc,
+                diagnostics=diagnostics,
+                provider_message=provider_message,
+                payload=payload,
+            )
             error_code, error_message, diagnostics = _provider_failure_details(
                 media_type=slot.media_type,
                 diagnostics=diagnostics,
                 provider_message=provider_message,
                 error_code="provider_request_failed",
-                error_message=provider_message or "Provider request failed.",
+                error_message=formatted_message,
             )
             return self._with_reference_adaptation(
                 V2ProviderResult(
@@ -996,12 +1041,18 @@ class V2ProviderExecutor:
                 diagnostics, provider_message = _provider_submit_diagnostics(
                     provider_payload, exc.metadata
                 )
+                formatted_message = _format_provider_error_message(
+                    exc,
+                    diagnostics=diagnostics,
+                    provider_message=provider_message,
+                    payload=provider_payload,
+                )
                 error_code, error_message, diagnostics = _provider_failure_details(
                     media_type=media_type,
                     diagnostics=diagnostics,
                     provider_message=provider_message,
                     error_code="provider_request_failed",
-                    error_message=provider_message or "Provider request failed.",
+                    error_message=formatted_message,
                 )
                 return V2ProviderResult(
                     status="failed",
