@@ -927,11 +927,40 @@ def _scene_views(brief: SceneBoardRoleBriefV2) -> tuple[SceneEnvironmentViewV1, 
         views = tuple(
             SceneEnvironmentViewV1(view_or_zone=view, spatial_details=view) for view in brief.views
         )
-    if len(views) != 9:
+    if not views or len(views) > 9:
         raise _error(
             "node_prompt_brief_invalid",
-            "Scene Multi-view requires nine authored view directions.",
+            "Scene Multi-view requires between one and nine authored view directions.",
         )
+    if len(views) < 9:
+        logger.warning(
+            "Scene Multi-view returned %d authored views; completing remaining %d panels for 3x3 grid.",
+            len(views),
+            9 - len(views),
+        )
+        complementary_angles = (
+            "Complementary wide establishing perspective",
+            "Complementary low-angle surface detail",
+            "Complementary elevated spatial overview",
+            "Complementary reverse sightline",
+            "Complementary diagonal depth perspective",
+            "Complementary peripheral environment plate",
+            "Complementary mid-ground architectural/terrain study",
+            "Complementary horizon and lighting study",
+        )
+        completed = list(views)
+        while len(completed) < 9:
+            offset = len(completed) - len(views)
+            source = views[offset % len(views)]
+            angle = complementary_angles[offset % len(complementary_angles)]
+            completed.append(
+                SceneEnvironmentViewV1(
+                    view_or_zone=f"{source.view_or_zone} ({angle})",
+                    spatial_details=f"{angle} of the same location. {source.spatial_details}",
+                    allowed_environment_elements=source.allowed_environment_elements,
+                )
+            )
+        views = tuple(completed)
     if len({view.spatial_details for view in views}) != 9:
         logger.warning(
             "Scene Multi-view repeats authored view directions; generation remains allowed."

@@ -202,3 +202,37 @@ def test_bounded_reference_image_data_url_preserves_original(tmp_path: Path) -> 
     assert data_url.startswith("data:image/png;base64,")
     assert len(data_url.encode("utf-8")) <= 16_384
     assert src.read_bytes() == original_bytes
+
+
+def test_scene_multiview_completes_fewer_than_nine_authored_views() -> None:
+    from app.schemas.agent_canvas_role_prompt_preparation import (
+        SceneBoardRoleBriefV2,
+        SceneViewDirectionV2,
+    )
+    from app.services.agent_canvas_role_prompt_compiler import _scene_views
+
+    brief = SceneBoardRoleBriefV2(
+        environment_identity="Public beach at midday",
+        spatial_logic="Waterline rising to dry sand and sunshade",
+        lighting="Bright hard midday sun",
+        materials="Wet sand, dry sand, canvas",
+        atmosphere="Clear summer noon",
+        style_description="Photographic coastal daylight",
+        views=tuple(f"View {i}" for i in range(1, 8)),
+        view_plan=tuple(
+            SceneViewDirectionV2(
+                view_or_zone=f"Zone {i}",
+                camera_position="Shoreline",
+                camera_direction="Toward horizon",
+                framing="Wide",
+                visible_anchors=("wet sand", "sunshade"),
+                spatial_details=f"Detailed plate {i}",
+            )
+            for i in range(1, 8)
+        ),
+    )
+    views = _scene_views(brief)
+    assert len(views) == 9
+    assert views[0].view_or_zone == "Zone 1"
+    assert views[6].view_or_zone == "Zone 7"
+    assert len({v.spatial_details for v in views}) == 9
