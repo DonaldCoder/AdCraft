@@ -54,7 +54,7 @@ describe("CanvasVideoPreview", () => {
     const image = await waitFor(() => screen.getByRole("img", { name: "Campaign cut" }));
 
     await waitFor(() => expect(image.getAttribute("src")).toBe("blob:canvas-poster"));
-    expect(image.getAttribute("loading")).toBe("eager");
+    expect(image.getAttribute("loading")).toBe("lazy");
     expect(image.getAttribute("decoding")).toBe("async");
     expect(image.getAttribute("draggable")).toBe("false");
   });

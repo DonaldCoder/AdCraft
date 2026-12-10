@@ -30,6 +30,16 @@ export function StableMediaPreview({ src, deferMs = 0, srcSet, ...props }: Stabl
     setResolvedSource(initialSource(src));
     if (!src) return () => { active = false; };
 
+    const cached = cachedStableMediaUrl(src);
+    if (cached) {
+      release = retainStableMedia(src);
+      setResolvedSource(cached);
+      return () => {
+        active = false;
+        release?.();
+      };
+    }
+
     const hydrate = () => {
       if (started) return;
       started = true;
@@ -64,7 +74,7 @@ export function StableMediaPreview({ src, deferMs = 0, srcSet, ...props }: Stabl
           observer.disconnect();
           hydrate();
         }
-      }, { rootMargin: "240px" });
+      }, { rootMargin: "96px" });
       observer.observe(image);
       return () => {
         active = false;

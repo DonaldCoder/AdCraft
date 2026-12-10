@@ -135,6 +135,16 @@ export function AgentCanvasVideoPreviewDialog({
     };
   }, [mediaUrl, onClose]);
 
+  useEffect(() => {
+    const player = playerRef.current;
+    return () => {
+      if (!player || player.isConnected) return;
+      if (!player.paused && typeof player.pause === "function") player.pause();
+      player.removeAttribute("src");
+      if (player.readyState > 0 && typeof player.load === "function") player.load();
+    };
+  }, []);
+
   if (!mediaUrl) return null;
 
   const dismissFromBackdrop = (event: PointerEvent<HTMLDialogElement>) => {
@@ -174,7 +184,7 @@ export function AgentCanvasVideoPreviewDialog({
           controls
           autoPlay
           playsInline
-          preload="auto"
+          preload="metadata"
           style={playerStyle}
           onLoadedMetadata={({ currentTarget }) => {
             if (currentTarget.videoWidth <= 0 || currentTarget.videoHeight <= 0) return;

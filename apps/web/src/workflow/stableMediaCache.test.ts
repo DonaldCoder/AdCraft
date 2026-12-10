@@ -54,11 +54,11 @@ describe("stable media cache", () => {
       `/api/v2/assets/canvas-${index}/preview?v=v1`,
     ));
     try {
-      await vi.waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2));
+      await vi.waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(4));
       // Response headers have arrived, but their bodies still occupy connections.
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
       bodies.shift()!.close();
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
     } finally {
       releaseAll = true;
       bodies.forEach(body => body.close());

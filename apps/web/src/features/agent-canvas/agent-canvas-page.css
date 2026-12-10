@@ -373,9 +373,7 @@ body:has(.agent-canvas-page) .floating-rail--global { display: none; }
 }
 
 .agent-canvas-pointer-dot {
-  filter:
-    drop-shadow(0 0 1.5px rgb(163 163 163 / 82%))
-    drop-shadow(0 0 4px rgb(163 163 163 / 36%));
+  opacity: 0.92;
 }
 
 .agent-canvas-board .react-flow__controls {
@@ -1243,9 +1241,7 @@ body:has(.agent-canvas-page) .floating-rail--global { display: none; }
 }
 
 :root .agent-canvas-pointer-dot {
-  filter:
-    drop-shadow(0 0 1.5px rgb(163 163 163 / 82%))
-    drop-shadow(0 0 5px rgb(163 163 163 / 36%));
+  opacity: 0.92;
 }
 
 :root :is(

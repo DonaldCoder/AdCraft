@@ -625,6 +625,23 @@ export function useAgentCanvasRuntime(
     await refreshRuntime();
   }, [refreshRuntime, runtime?.active_execution_id, workflowId]);
 
+  useEffect(() => {
+    if (!workflow?.nodes) return;
+    const validNodeIds = new Set(workflow.nodes.map((node) => node.node_id));
+    const pruneRecord = <T,>(current: Record<string, T>): Record<string, T> => {
+      const keys = Object.keys(current);
+      if (keys.every((key) => validNodeIds.has(key))) return current;
+      const next: Record<string, T> = {};
+      for (const key of keys) {
+        if (validNodeIds.has(key)) next[key] = current[key];
+      }
+      return next;
+    };
+    setInputManifestsByNodeId(pruneRecord);
+    setModelResolutionsByNodeId(pruneRecord);
+    setEditingPreparationByNodeId(pruneRecord);
+  }, [workflow?.nodes]);
+
   return {
     state: {
       runtime,

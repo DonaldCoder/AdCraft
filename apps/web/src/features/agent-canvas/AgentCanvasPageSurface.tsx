@@ -775,6 +775,27 @@ export function AgentCanvasPage() {
   useLayoutEffect(() => {
     setRenderedCanvasNodes({ workflowId: renderedCanvasWorkflowId, ids: EMPTY_RENDERED_CANVAS_NODE_IDS });
   }, [renderedCanvasWorkflowId]);
+
+  useEffect(() => {
+    if (!workflow?.nodes) return;
+    const validIds = new Set(workflow.nodes.map((node) => node.node_id));
+    setRenderedCanvasNodes((current) => {
+      if (current.workflowId !== workflow.workflow_id) return current;
+      let stale = false;
+      for (const id of current.ids) {
+        if (!validIds.has(id)) {
+          stale = true;
+          break;
+        }
+      }
+      if (!stale) return current;
+      const next = new Set<string>();
+      for (const id of current.ids) {
+        if (validIds.has(id)) next.add(id);
+      }
+      return { workflowId: current.workflowId, ids: next };
+    });
+  }, [workflow?.workflow_id, workflow?.nodes]);
   const onCanvasNodeRendered = useCallback((workflowId: string, nodeId: string) => {
     if (workflowId !== renderedCanvasWorkflowId) return;
     setRenderedCanvasNodes(current => {
@@ -1840,7 +1861,40 @@ export function AgentCanvasPage() {
         ) : null}
 
         {editingNode ? (
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={(
+              <div
+                style={{
+                  position: "fixed",
+                  inset: "12px",
+                  zIndex: 120,
+                  display: "grid",
+                  placeItems: "center",
+                  background: "#171717",
+                  border: "1px solid #3a3a3a",
+                  borderRadius: "12px",
+                  color: "#ededed",
+                }}
+              >
+                <div style={{ width: "min(360px, 90%)", display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px" }}>
+                    <span>{t("Editing")} · {t("Loading page")}</span>
+                    <span>5%</span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label={t("Editing")}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={5}
+                    style={{ height: "6px", borderRadius: "999px", background: "#303030", overflow: "hidden" }}
+                  >
+                    <div style={{ width: "5%", height: "100%", background: "linear-gradient(90deg, #2769df, #5b93ff)" }} />
+                  </div>
+                </div>
+              </div>
+            )}
+          >
             <AgentCanvasEditingPanel
               workflow={workflow}
               node={editingNode}

@@ -27,7 +27,7 @@ describe("CanvasMediaPreview", () => {
       .toBe("blob:canvas-preview"));
     const image = screen.getByRole("img", { name: "Campaign preview" });
 
-    expect(image.getAttribute("loading")).toBe("eager");
+    expect(image.getAttribute("loading")).toBe("lazy");
     expect(image.getAttribute("decoding")).toBe("async");
     expect(image.getAttribute("sizes")).toBe("(max-width: 480px) 100vw, 320px");
     expect(image.getAttribute("draggable")).toBe("false");
@@ -51,7 +51,7 @@ describe("CanvasMediaPreview", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("uses eager loading and a stable canvas size by default", () => {
+  it("uses lazy loading and a stable 320px canvas size by default", () => {
     render(
       <CanvasMediaPreview
         src="/api/v2/assets/asset-2/preview?v=version-2"
@@ -60,8 +60,8 @@ describe("CanvasMediaPreview", () => {
     );
 
     const image = screen.getByRole("img", { name: "Canvas preview" });
-    expect(image.getAttribute("loading")).toBe("eager");
-    expect(image.getAttribute("sizes")).toBe("360px");
+    expect(image.getAttribute("loading")).toBe("lazy");
+    expect(image.getAttribute("sizes")).toBe("320px");
   });
 
   it("renders immediately when no generation reveal token is present", () => {

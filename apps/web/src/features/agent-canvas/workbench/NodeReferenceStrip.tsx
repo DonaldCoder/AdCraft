@@ -3,14 +3,17 @@ import type {
   AgentCanvasWorkflowV2,
   CanvasNodeV2,
 } from "../../../types-v2.ts";
-import { mediaAssetPreviewPath } from "../../../workflow/mediaPreview.ts";
+import {
+  mediaAssetCanvasPreviewRenditionPath,
+  mediaAssetPreviewPath,
+} from "../../../workflow/mediaPreview.ts";
 import { StableMediaPreview } from "../../../workflow/StableMediaPreview.tsx";
 import { useTranslation } from "../../../i18n/useTranslation.ts";
 import { REFERENCE_IMAGE_REJECTION_LABEL } from "./referenceImageRejection.ts";
 
 function referencePreview(asset: AgentCanvasWorkflowV2["assets"][number] | undefined | null): string | null {
   if (!asset) return null;
-  return mediaAssetPreviewPath(asset) || null;
+  return mediaAssetCanvasPreviewRenditionPath(asset) || mediaAssetPreviewPath(asset) || null;
 }
 
 function sourcePresentation(

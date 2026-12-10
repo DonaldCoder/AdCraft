@@ -101,14 +101,24 @@ async function initialize(snapshot: CutiaSnapshot, language: string) {
   editor.project.setActiveProject({ project });
   editor.scenes.initializeScenes({ scenes: project.scenes, currentSceneId: project.currentSceneId });
   const assets: MediaAsset[] = [];
+  const totalCount = snapshot.media.length;
   let index = 0;
   for (const source of snapshot.media) {
     ++index;
     let progress = 0;
     const report = (retrying = false) => {
-      const loading = `${t("Loading media")} ${index}/${snapshot.media.length} · ${source.name} ${progress}%${retrying ? ` · ${t("Connection interrupted. Retrying…")}` : ""}`;
+      const loading = `${t("Loading media")} ${index}/${totalCount} · ${source.name} ${progress}%${retrying ? ` · ${t("Connection interrupted. Retrying…")}` : ""}`;
+      const overallProgress = totalCount > 0
+        ? Math.min(1, ((index - 1) + progress / 100) / totalCount)
+        : 1;
       onStatus({ loading });
-      send("loading-media", { loading });
+      send("loading-media", {
+        loading,
+        progress: overallProgress,
+        currentIndex: index,
+        totalCount,
+        itemProgress: progress,
+      });
     };
     report();
     assets.push(await loadMedia(source, (loaded, total) => {

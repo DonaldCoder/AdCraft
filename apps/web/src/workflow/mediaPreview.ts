@@ -63,7 +63,7 @@ export function mediaAssetPreviewRenditionPath(asset?: MediaAssetLike | null) {
 }
 
 export function mediaAssetCanvasPreviewRenditionPath(asset?: MediaAssetLike | null) {
-  return withMediaVersion(firstMediaPath(
+  const path = withMediaVersion(firstMediaPath(
     canvasPreviewCandidate(asset?.poster_path),
     canvasPreviewCandidate(asset?.poster_url),
     canvasPreviewCandidate(asset?.thumbnail_path),
@@ -71,6 +71,7 @@ export function mediaAssetCanvasPreviewRenditionPath(asset?: MediaAssetLike | nu
     canvasPreviewCandidate(asset?.preview_path),
     canvasPreviewCandidate(asset?.preview_url),
   ), asset);
+  return withDefaultCanvasRenditionSize(path, 320);
 }
 
 /**
@@ -111,7 +112,7 @@ export function mediaAssetPosterRenditionPath(asset?: MediaAssetLike | null) {
 
 /** Return only a derived poster safe for canvas video cards. */
 export function mediaAssetCanvasPosterRenditionPath(asset?: MediaAssetLike | null) {
-  return withMediaVersion(firstMediaPath(
+  const path = withMediaVersion(firstMediaPath(
     canvasPreviewCandidate(asset?.poster_path),
     canvasPreviewCandidate(asset?.poster_url),
     canvasPreviewCandidate(asset?.thumbnail_path),
@@ -119,6 +120,7 @@ export function mediaAssetCanvasPosterRenditionPath(asset?: MediaAssetLike | nul
     canvasPreviewCandidate(asset?.preview_path),
     canvasPreviewCandidate(asset?.preview_url),
   ), asset);
+  return withDefaultCanvasRenditionSize(path, 320);
 }
 
 export function usesDerivedMediaPreview(asset?: MediaAssetLike | null) {
@@ -176,9 +178,19 @@ function isResizableCanvasRenditionPath(path: string) {
   return /^\/api\/v2\/assets\/[^/]+\/(preview|poster)(?:\?|$)/i.test(path);
 }
 
+function stripMediaRenditionSize(path: string) {
+  return path.replace(/([?&])size=[^&]+(&)?/i, (_match, prefix, suffix) => (suffix ? prefix : ""));
+}
+
+function withDefaultCanvasRenditionSize(path: string, size: 320 | 640) {
+  if (!path || !isResizableCanvasRenditionPath(path) || /[?&]size=/i.test(path)) return path;
+  return withMediaRenditionSize(path, size);
+}
+
 function withMediaRenditionSize(path: string, size: 320 | 640) {
-  const separator = path.includes("?") ? "&" : "?";
-  return `${path}${separator}size=${size}`;
+  const clean = stripMediaRenditionSize(path);
+  const separator = clean.includes("?") ? "&" : "?";
+  return `${clean}${separator}size=${size}`;
 }
 
 function stringValue(value: unknown) {

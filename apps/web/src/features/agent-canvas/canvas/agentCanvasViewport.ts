@@ -1,12 +1,14 @@
 import type { Viewport } from "@xyflow/react";
 
+import { browserLocalStorage } from "../../../storage/browserStorage.ts";
+
 export function viewportStorageKey(workflowId: string): string {
   return `adcraft:agent-canvas:viewport:${workflowId}`;
 }
 
 export function readAgentCanvasViewport(
   workflowId: string,
-  storage: Pick<Storage, "getItem"> = window.localStorage,
+  storage: Pick<Storage, "getItem"> = browserLocalStorage(),
 ): Viewport | null {
   try {
     const value = storage.getItem(viewportStorageKey(workflowId));
@@ -26,7 +28,7 @@ export function readAgentCanvasViewport(
 export function writeAgentCanvasViewport(
   workflowId: string,
   viewport: Viewport,
-  storage: Pick<Storage, "setItem"> = window.localStorage,
+  storage: Pick<Storage, "setItem"> = browserLocalStorage(),
 ): void {
   try {
     storage.setItem(viewportStorageKey(workflowId), JSON.stringify(viewport));
@@ -50,7 +52,7 @@ export async function installAgentCanvasWorkflowViewport({
   workflowId,
   nodeIds,
   reducedMotion,
-  storage = window.localStorage,
+  storage = browserLocalStorage(),
 }: {
   instance: ViewportInstaller;
   workflowId: string;

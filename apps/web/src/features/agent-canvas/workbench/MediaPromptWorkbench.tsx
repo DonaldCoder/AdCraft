@@ -72,12 +72,15 @@ export function MediaPromptWorkbench({
     stale.forEach((name) => delete next[name]);
     setDraftParameters(next);
   }, [draft.parameters, node.node_type, resolutionCapabilities, setDraftParameters]);
-  const audioDescriptor = node.node_type === "video"
+  const modelSupportsNativeAudio = selectedModel?.capability_metadata?.supports_native_audio !== false;
+  const audioDescriptor = node.node_type === "video" && modelSupportsNativeAudio
     ? parameterDescriptors.find((descriptor) => descriptor.name === "generate_audio" && descriptor.value_type === "boolean")
     : undefined;
-  const audioEnabled = typeof draft.parameters.generate_audio === "boolean"
-    ? draft.parameters.generate_audio
-    : audioDescriptor?.default === true;
+  const audioEnabled = audioDescriptor
+    ? (typeof draft.parameters.generate_audio === "boolean"
+      ? draft.parameters.generate_audio
+      : audioDescriptor.default === true)
+    : false;
   const audioDisabledReason = modelsLoading ? t("Loading model capability")
     : modelsError ? t("Model capability could not be loaded")
       : !canConfigureProvider || !audioDescriptor ? t("The current model does not support audio generation")

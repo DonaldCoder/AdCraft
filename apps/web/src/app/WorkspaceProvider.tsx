@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { api } from "../api/client";
+import { browserLocalStorage } from "../storage/browserStorage.ts";
 import { createOperationKey } from "../api/operationKey.ts";
 import { isV2ContractValidationError } from "../api/v2ContractValidationError.ts";
 import {
@@ -70,9 +71,9 @@ export function WorkspaceProvider({
   const [initialProjectCatalogCache] = useState(() => loadProjectCatalogCache());
   const [savedProjects, setSavedProjects] = useState<ProjectV2Summary[]>(() => initialProjectCatalogCache?.active ?? []);
   const [trashedProjects, setTrashedProjects] = useState<ProjectV2Summary[]>(() => initialProjectCatalogCache?.trashed ?? []);
-  const [demoProjectFavorites, setDemoProjectFavorites] = useState<Record<string, boolean>>(() => loadDemoProjectFavorites(window.localStorage));
+  const [demoProjectFavorites, setDemoProjectFavorites] = useState<Record<string, boolean>>(() => loadDemoProjectFavorites(browserLocalStorage()));
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => (
-    routeProjectId ?? loadActiveProjectId(window.localStorage)
+    routeProjectId ?? loadActiveProjectId(browserLocalStorage())
   ));
   const [workspaceHydrated, setWorkspaceHydrated] = useState(false);
   const [workspaceRestoreError, setWorkspaceRestoreError] = useState<string | null>(null);
@@ -259,7 +260,7 @@ export function WorkspaceProvider({
   }, [projectCatalogScope]);
 
   const beginWorkspaceRestoreRequest = useCallback((): WorkspaceRestoreRequest => {
-    const storedProjectId = loadActiveProjectId(window.localStorage);
+    const storedProjectId = loadActiveProjectId(browserLocalStorage());
     return {
       generation: workspaceSessionGenerationRef.current,
       projectId: routeProjectId ?? storedProjectId,
@@ -277,7 +278,7 @@ export function WorkspaceProvider({
       request.generation === workspaceSessionGenerationRef.current &&
       (request.source === "route"
         ? request.projectId === routeProjectId
-        : request.projectId === loadActiveProjectId(window.localStorage))
+        : request.projectId === loadActiveProjectId(browserLocalStorage()))
     );
   }, [routeProjectId]);
 
@@ -298,8 +299,8 @@ export function WorkspaceProvider({
         );
         const nextWorkflow = created.value;
         activeWorkflowIdRef.current = nextWorkflow.workflow_id;
-        clearNewProjectStorage(window.localStorage, workflow?.workflow_id);
-        saveActiveProjectId(window.localStorage, nextWorkflow.project_id);
+        clearNewProjectStorage(browserLocalStorage(), workflow?.workflow_id);
+        saveActiveProjectId(browserLocalStorage(), nextWorkflow.project_id);
         setActiveProjectId(nextWorkflow.project_id);
         setWorkflow(null);
         setAgentCanvasWorkflow(nextWorkflow);
@@ -333,10 +334,10 @@ export function WorkspaceProvider({
     const project = workflowId ? null : await v2Api.projectWithEtag(projectId);
     const response = await v2Api.agentCanvasWorkflowWithEtag(workflowId ?? project!.value.workflow_id);
     if (requestGeneration !== workspaceSessionGenerationRef.current) return false;
-    clearNewProjectStorage(window.localStorage, workflow?.workflow_id);
+    clearNewProjectStorage(browserLocalStorage(), workflow?.workflow_id);
     const nextWorkflow = response.value;
     activeWorkflowIdRef.current = nextWorkflow.workflow_id;
-    saveActiveProjectId(window.localStorage, projectId);
+    saveActiveProjectId(browserLocalStorage(), projectId);
     setActiveProjectId(projectId);
     setWorkspaceRestoreError(null);
     setWorkflow(null);
@@ -354,7 +355,7 @@ export function WorkspaceProvider({
       activeWorkflowIdRef.current = null;
       setWorkflowState(null);
       setAgentCanvasWorkflow(null);
-      saveActiveProjectId(window.localStorage, null);
+      saveActiveProjectId(browserLocalStorage(), null);
       setActiveProjectId(null);
     }
     await refreshProjects();
@@ -376,7 +377,7 @@ export function WorkspaceProvider({
       activeWorkflowIdRef.current = null;
       setWorkflowState(null);
       setAgentCanvasWorkflow(null);
-      saveActiveProjectId(window.localStorage, null);
+      saveActiveProjectId(browserLocalStorage(), null);
       setActiveProjectId(null);
     }
     return true;
@@ -439,13 +440,13 @@ export function WorkspaceProvider({
   useEffect(() => {
     activeWorkflowIdRef.current = agentCanvasWorkflow?.workflow_id ?? null;
     if (!agentCanvasWorkflow?.project_id || agentCanvasWorkflow.project_id === activeProjectId) return;
-    saveActiveProjectId(window.localStorage, agentCanvasWorkflow.project_id);
+    saveActiveProjectId(browserLocalStorage(), agentCanvasWorkflow.project_id);
     setActiveProjectId(agentCanvasWorkflow.project_id);
     void refreshProjects();
   }, [activeProjectId, agentCanvasWorkflow?.project_id, agentCanvasWorkflow?.workflow_id, refreshProjects]);
 
   useEffect(() => {
-    const expectedProjectId = routeProjectId ?? loadActiveProjectId(window.localStorage);
+    const expectedProjectId = routeProjectId ?? loadActiveProjectId(browserLocalStorage());
     if (expectedProjectId === activeProjectId) return;
     invalidateWorkspaceRestoreRequests();
     activeWorkflowIdRef.current = null;
@@ -536,7 +537,7 @@ export function WorkspaceProvider({
               return;
             }
           }
-          if (restoreRequest.source === "storage") saveActiveProjectId(window.localStorage, null);
+          if (restoreRequest.source === "storage") saveActiveProjectId(browserLocalStorage(), null);
           setActiveProjectId(null);
           setWorkspaceRestoreError("The backend project could not be restored.");
         } else {

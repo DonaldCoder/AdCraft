@@ -9,7 +9,21 @@
 .cutia-editor-panel button:disabled { opacity: .4; cursor: default; }
 .cutia-editor-panel .cutia-export-button { color: white; background: #2769df; border-color: #3b7cf0; }
 .cutia-editor-panel .cutia-close-button { font-size: 22px; line-height: 20px; padding: 3px 8px; background: transparent; border-color: transparent; }
-.cutia-editor-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #171717; }
+.cutia-editor-stage { position: relative; flex: 1; display: flex; min-height: 0; background: #171717; }
+.cutia-editor-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #171717; transition: opacity 180ms ease; }
+.cutia-editor-frame--loading { opacity: 0; pointer-events: none; }
+.cutia-editor-loading-overlay { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: #171717; padding: 24px; }
+.cutia-editor-loading-card { width: min(380px, 100%); padding: 18px 20px; border-radius: 12px; background: #202020; border: 1px solid #2f2f2f; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 36px #0006; }
+.cutia-editor-loading-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: #e5e5e5; }
+.cutia-editor-loading-row strong { font-variant-numeric: tabular-nums; color: #8db5ff; }
+.cutia-editor-loading-track { position: relative; height: 6px; border-radius: 999px; background: #303030; overflow: hidden; }
+.cutia-editor-loading-fill { position: relative; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #2769df, #5b93ff); transition: width 180ms ease; overflow: hidden; }
+.cutia-editor-loading-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent); transform: translateX(-100%); animation: cutiaProgressShimmer 1.4s ease-in-out infinite; }
+@keyframes cutiaProgressShimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .cutia-editor-frame, .cutia-editor-loading-fill { transition: none; }
+  .cutia-editor-loading-fill::after { animation: none; display: none; }
+}
 .cutia-editor-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 14px; background: #3b2424; font-size: 12px; color: #ffc9c9; }
 .cutia-editor-error > span { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
 @media(max-width:760px) { .cutia-editor-panel { inset: 0; border-radius: 0; }.cutia-editor-header { padding: 8px; }.cutia-editor-title strong { max-width: 160px; }.cutia-editor-actions { gap: 5px; }.cutia-editor-panel button, .cutia-editor-panel select { padding: 5px 7px; } }

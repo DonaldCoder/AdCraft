@@ -21,6 +21,20 @@ export interface AgentCanvasEditingPanelProps {
   onAssetsChanged?: () => Promise<unknown> | unknown;
 }
 
+function parseMediaLoadingRatio(loading: string, rawProgress: unknown): number {
+  if (typeof rawProgress === "number" && Number.isFinite(rawProgress)) {
+    return Math.max(0, Math.min(1, rawProgress));
+  }
+  const match = loading.match(/(\d+)\s*\/\s*(\d+)/);
+  if (!match) return 0;
+  const current = Number(match[1]);
+  const total = Number(match[2]);
+  if (!Number.isFinite(current) || !Number.isFinite(total) || total <= 0) return 0;
+  const pctMatch = loading.match(/(\d+(?:\.\d+)?)%/);
+  const itemRatio = pctMatch ? Math.max(0, Math.min(1, Number(pctMatch[1]) / 100)) : 0;
+  return Math.max(0, Math.min(1, ((Math.max(1, current) - 1) + itemRatio) / total));
+}
+
 export function CutiaEditingPanel(props: AgentCanvasEditingPanelProps) {
   const [attempt, setAttempt] = useState(0);
   // A new iframe also creates a fresh Cutia singleton, undo history and media cache.
@@ -40,6 +54,8 @@ function CutiaSession(props: AgentCanvasEditingPanelProps & { onRetryLoading: ()
     catch (error) { return { snapshot: null, notes: [], error: error instanceof Error ? error.message : "Unable to open the editing project." }; }
   });
   const [loaded, setLoaded] = useState(false);
+  const [editorReady, setEditorReady] = useState(false);
+  const [loadingProgress, setLoadingProgress] = useState(10);
   const [loadingMedia, setLoadingMedia] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(initial.error);
@@ -150,9 +166,18 @@ function CutiaSession(props: AgentCanvasEditingPanelProps & { onRetryLoading: ()
       const data = event.data;
       const respond = (value?: unknown, failure?: string) => { if (mounted.current) post("response", { requestId: data.requestId, value, error: failure }); };
       try {
-        if (data.type === "ready") post("init", { snapshot: initial.snapshot, language: locale.startsWith("zh") ? "zh" : "en" });
-        else if (data.type === "loaded") { clearTimeout(timer); setLoaded(true); if (iframe.current) iframe.current.dataset.loaded = "true"; }
-        else if (data.type === "loading-media" && typeof data.loading === "string") { resetLoadingTimeout(); setLoadingMedia(data.loading); }
+        if (data.type === "ready") {
+          setEditorReady(true);
+          setLoadingProgress((prev) => Math.max(prev, initial.snapshot?.media.length === 0 ? 85 : 22));
+          post("init", { snapshot: initial.snapshot, language: locale.startsWith("zh") ? "zh" : "en" });
+        }
+        else if (data.type === "loaded") { clearTimeout(timer); setLoadingProgress(100); setLoaded(true); if (iframe.current) iframe.current.dataset.loaded = "true"; }
+        else if (data.type === "loading-media" && typeof data.loading === "string") {
+          resetLoadingTimeout();
+          setLoadingMedia(data.loading);
+          const ratio = parseMediaLoadingRatio(data.loading, data.progress);
+          setLoadingProgress((prev) => Math.max(prev, Math.round(22 + ratio * 73)));
+        }
         else if (data.type === "snapshot" || data.type === "flush") {
           if (!isCutiaSnapshot(data.snapshot) || data.snapshot.project.metadata.id !== initial.snapshot!.project.metadata.id) throw new Error("Invalid editing project.");
           snapshot.current = data.snapshot;
@@ -241,6 +266,33 @@ function CutiaSession(props: AgentCanvasEditingPanelProps & { onRetryLoading: ()
       } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
       finally { setBusy(false); setUploadingExport(false); post("lock", { busy: false }); }
     }}>{t(pendingExport.current ? "Retry upload" : queue.current?.dirty ? "Retry saving" : "Dismiss")}</button><button type="button" onClick={props.onClose}>{t("Close without saving")}</button></> : initial.snapshot ? <button type="button" onClick={props.onRetryLoading}>{t("Retry loading")}</button> : null}</div> : null}
-    {initial.snapshot ? <iframe ref={iframe} title={t("Editing studio")} className="cutia-editor-frame" src={`${import.meta.env.BASE_URL}cutia-editor.html#${encodeURIComponent(session)}`} allow="fullscreen; autoplay; clipboard-read; clipboard-write" /> : null}
+    {initial.snapshot ? <div className="cutia-editor-stage">
+      {!loaded && !error ? <div className="cutia-editor-loading-overlay">
+        <div className="cutia-editor-loading-card">
+          <div className="cutia-editor-loading-row">
+            <span>{loadingMedia || (editorReady ? t("Preparing timeline…") : t("Starting video editor…"))}</span>
+            <strong>{loadingProgress}%</strong>
+          </div>
+          <div
+            className="cutia-editor-loading-track"
+            role="progressbar"
+            aria-label={t("Editor loading progress")}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={loadingProgress}
+          >
+            <div className="cutia-editor-loading-fill" style={{ width: `${loadingProgress}%` }} />
+          </div>
+        </div>
+      </div> : null}
+      <iframe
+        ref={iframe}
+        title={t("Editing studio")}
+        className={`cutia-editor-frame${!loaded ? " cutia-editor-frame--loading" : ""}`}
+        src={`${import.meta.env.BASE_URL}cutia-editor.html#${encodeURIComponent(session)}`}
+        allow="fullscreen; autoplay; clipboard-read; clipboard-write"
+        onLoad={() => setLoadingProgress((prev) => Math.max(prev, 16))}
+      />
+    </div> : null}
   </section>;
 }

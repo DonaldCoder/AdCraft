@@ -9,8 +9,11 @@ import {
 import type { AgentCanvasFlowNode } from "./AgentCanvasNode.tsx";
 import type { CanvasPreviewCandidate } from "./canvasPreviewPrefetch.ts";
 
-const WARM_MARGIN_PX = 640;
-const IDLE_MARGIN_PX = 1_120;
+const WARM_MARGIN_PX = 240;
+const IDLE_MARGIN_PX = 480;
+const MIN_EFFECTIVE_PREFETCH_ZOOM = 0.75;
+const MIN_IDLE_PREFETCH_ZOOM = 0.5;
+const MAX_PREFETCH_CANDIDATES = 12;
 const DEFAULT_NODE_WIDTH = 272;
 const DEFAULT_NODE_HEIGHT = 184;
 
@@ -41,7 +44,7 @@ function previewUrl(node: AgentCanvasFlowNode): string {
 
 function preferredSrcSetCandidate(asset: ProjectAssetSummaryV2, fallback: string): string {
   const srcSet = mediaAssetCanvasPreviewSrcSet(asset);
-  return srcSet.match(/^(?:\S+) 320w,\s*(\S+) 640w$/)?.[1] ?? fallback;
+  return srcSet.match(/^(\S+) 320w/)?.[1] ?? fallback;
 }
 
 export function canvasPreviewCandidates(
@@ -52,12 +55,14 @@ export function canvasPreviewCandidates(
 ): CanvasPreviewCandidate[] {
   if (!Number.isFinite(viewport.zoom) || viewport.zoom <= 0 || boardWidth <= 0 || boardHeight <= 0) return [];
   const zoom = viewport.zoom;
+  const effectiveZoom = Math.max(zoom, MIN_EFFECTIVE_PREFETCH_ZOOM);
   const flowLeft = -viewport.x / zoom;
   const flowTop = -viewport.y / zoom;
   const flowRight = (boardWidth - viewport.x) / zoom;
   const flowBottom = (boardHeight - viewport.y) / zoom;
-  const warmMargin = WARM_MARGIN_PX / zoom;
-  const idleMargin = IDLE_MARGIN_PX / zoom;
+  const warmMargin = WARM_MARGIN_PX / effectiveZoom;
+  const idleMargin = IDLE_MARGIN_PX / effectiveZoom;
+  const allowIdle = zoom >= MIN_IDLE_PREFETCH_ZOOM;
   const warmBounds = {
     left: flowLeft - warmMargin,
     top: flowTop - warmMargin,
@@ -95,7 +100,7 @@ export function canvasPreviewCandidates(
     if (intersects(viewportBounds, x, y, width, height)) continue;
     const priority = intersects(warmBounds, x, y, width, height)
       ? "warm"
-      : intersects(idleBounds, x, y, width, height) ? "idle" : null;
+      : allowIdle && intersects(idleBounds, x, y, width, height) ? "idle" : null;
     if (!priority) continue;
     const asset = node.data.asset as ProjectAssetSummaryV2 | null | undefined;
     const identity = asset?.asset_id ?? node.id;
@@ -105,5 +110,9 @@ export function canvasPreviewCandidates(
     const distance = Math.hypot(centerX - viewportCenter.x, centerY - viewportCenter.y) * zoom;
     candidates.push({ key: `${identity}:${version}:${url}`, url, priority, distance });
   }
-  return candidates;
+  candidates.sort((left, right) => {
+    if (left.priority !== right.priority) return left.priority === "warm" ? -1 : 1;
+    return (left.distance ?? 0) - (right.distance ?? 0);
+  });
+  return candidates.slice(0, MAX_PREFETCH_CANDIDATES);
 }

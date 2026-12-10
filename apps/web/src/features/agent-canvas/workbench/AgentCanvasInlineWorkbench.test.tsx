@@ -753,6 +753,25 @@ describe("AgentCanvasInlineWorkbench", () => {
     }), expect.any(Object)));
   });
 
+  it("disables audio toggle when capability_metadata.supports_native_audio is false", () => {
+    const noAudioModel = {
+      ...audioVideoModel,
+      model_ref: "provider:video-no-native-audio",
+      capability_metadata: {
+        ...audioVideoModel.capability_metadata,
+        supports_native_audio: false,
+      },
+    };
+    const node = { ...makeNode("video"), parameters: { generate_audio: true } };
+    renderWorkbench(node, {
+      providerModels: [noAudioModel],
+      providerDefaultModelRef: noAudioModel.model_ref,
+    });
+    const toggle = screen.getByRole("button", { name: "Generate audio" }) as HTMLButtonElement;
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  });
+
   it.each(["image", "audio"] as const)("does not offer subtitles for %s nodes", (type) => {
     renderWorkbench(makeNode(type));
     expect(screen.queryByRole("button", { name: "Generate subtitles" })).toBeNull();

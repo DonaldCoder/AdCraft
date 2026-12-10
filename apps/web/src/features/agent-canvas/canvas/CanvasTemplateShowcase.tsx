@@ -1,4 +1,5 @@
 import { ArrowUpRight } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "../../../i18n/useTranslation";
 
 const templates = [
@@ -10,19 +11,35 @@ const templates = [
 
 export function CanvasTemplateShowcase({ onOpenChat }: { onOpenChat?: () => void }) {
   const t = useTranslation();
+  const [hoveredFile, setHoveredFile] = useState<string | null>(null);
   return (
     <section className="agent-canvas-empty" aria-labelledby="canvas-templates-title">
       <h2 id="canvas-templates-title">{t("Template showcase")}</h2>
       <div className="canvas-template-gallery">
-        {templates.map(([file, name, description]) => (
-          <figure key={file}>
-            <picture>
-              <source media="(prefers-reduced-motion: reduce)" srcSet={`/workflow-templates/${file}.webp`} />
-              <img src={`/workflow-templates/${file}.gif`} alt={t(description)} width="240" height="135" draggable={false} />
-            </picture>
-            <figcaption>{name}</figcaption>
-          </figure>
-        ))}
+        {templates.map(([file, name, description]) => {
+          const hovered = hoveredFile === file;
+          return (
+            <figure
+              key={file}
+              onMouseEnter={() => setHoveredFile(file)}
+              onMouseLeave={() => setHoveredFile((current) => (current === file ? null : current))}
+            >
+              <picture>
+                <source media="(prefers-reduced-motion: reduce)" srcSet={`/workflow-templates/${file}.webp`} />
+                <img
+                  src={hovered ? `/workflow-templates/${file}.gif` : `/workflow-templates/${file}.webp`}
+                  alt={t(description)}
+                  width="240"
+                  height="135"
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                />
+              </picture>
+              <figcaption>{name}</figcaption>
+            </figure>
+          );
+        })}
       </div>
       {onOpenChat && (
         <button className="canvas-start-chat" type="button" onClick={onOpenChat}>

@@ -41,9 +41,11 @@ export function createCanvasPointerSpotlightController({
 }: CanvasPointerSpotlightControllerOptions): CanvasPointerSpotlightController {
   let frameId: number | null = null;
   let latestPoint: SpotlightPoint | null = null;
+  let cachedBounds: { left: number; top: number } | null = null;
   let suspended = false;
 
   const hide = () => {
+    cachedBounds = null;
     getElement()?.removeAttribute("data-pointer-spotlight");
   };
 
@@ -59,9 +61,12 @@ export function createCanvasPointerSpotlightController({
     const point = latestPoint;
     if (suspended || !host || !point) return;
 
-    const bounds = host.getBoundingClientRect();
-    host.style.setProperty("--canvas-pointer-x", `${point.clientX - bounds.left}px`);
-    host.style.setProperty("--canvas-pointer-y", `${point.clientY - bounds.top}px`);
+    if (!cachedBounds) {
+      const rect = host.getBoundingClientRect();
+      cachedBounds = { left: rect.left, top: rect.top };
+    }
+    host.style.setProperty("--canvas-pointer-x", `${point.clientX - cachedBounds.left}px`);
+    host.style.setProperty("--canvas-pointer-y", `${point.clientY - cachedBounds.top}px`);
     host.dataset.pointerSpotlight = "active";
   };
 

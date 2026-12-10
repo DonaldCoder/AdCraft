@@ -1,21 +1,24 @@
 import { createRequestQueue } from "../collections/requestQueue.ts";
 
 const MEDIA_CACHE_NAME = "adcraft-media-v1";
-const MAX_MEMORY_ENTRIES = 300;
-const MAX_PERSISTED_ENTRIES = 300;
+const MAX_MEMORY_ENTRIES = 36;
+const MAX_MEMORY_BYTES = 24 * 1024 * 1024;
+const MAX_PERSISTED_ENTRIES = 80;
+const MAX_PERSISTED_BLOB_BYTES = 8 * 1024 * 1024;
 
-// Cold canvas previews share the origin with lazy-loaded UI modules and APIs.
-// Reserve connection capacity for those requests, including on HTTP/1.1 dev servers.
-const mediaDownloads = createRequestQueue(2);
+// Keep concurrency bounded while allowing visible canvas cards to hydrate swiftly.
+const mediaDownloads = createRequestQueue(4);
 
 type MemoryMediaEntry = {
   objectUrl: string | null;
   promise: Promise<string> | null;
   lastAccessed: number;
   activeConsumers: number;
+  bytes: number;
 };
 
 const memoryMedia = new Map<string, MemoryMediaEntry>();
+let memoryMediaBytes = 0;
 
 /** Versioned same-origin media is safe to persist because a new AssetVersion changes the key. */
 export function isStableMediaUrl(sourceUrl?: string | null): sourceUrl is string {
@@ -60,6 +63,7 @@ export function retainStableMedia(sourceUrl?: string | null): () => void {
     current.activeConsumers = Math.max(0, current.activeConsumers - 1);
     current.lastAccessed = Date.now();
     touchMemoryEntry(sourceUrl, current);
+    if (current.activeConsumers === 0) trimMemoryCache();
   };
 }
 
@@ -82,26 +86,34 @@ export async function loadStableMedia(sourceUrl: string, signal?: AbortSignal): 
     const objectUrl = typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
       ? URL.createObjectURL(blob)
       : null;
+    const bytes = Number.isFinite(blob.size) ? Math.max(0, blob.size) : 0;
     const entry = memoryMedia.get(sourceUrl);
     if (entry) {
+      memoryMediaBytes = Math.max(0, memoryMediaBytes - entry.bytes) + bytes;
       entry.promise = null;
       entry.objectUrl = objectUrl;
+      entry.bytes = bytes;
       entry.lastAccessed = Date.now();
       entry.activeConsumers = entry.activeConsumers ?? 0;
       touchMemoryEntry(sourceUrl, entry);
     } else {
-      const next: MemoryMediaEntry = {
+      memoryMediaBytes += bytes;
+      memoryMedia.set(sourceUrl, {
         objectUrl,
         promise: null,
         lastAccessed: Date.now(),
         activeConsumers: 0,
-      };
-      memoryMedia.set(sourceUrl, next);
-      trimMemoryCache();
+        bytes,
+      });
     }
+    trimMemoryCache(sourceUrl);
     return objectUrl ?? sourceUrl;
   }).catch((error) => {
-    memoryMedia.delete(sourceUrl);
+    const entry = memoryMedia.get(sourceUrl);
+    if (entry) {
+      memoryMediaBytes = Math.max(0, memoryMediaBytes - entry.bytes);
+      memoryMedia.delete(sourceUrl);
+    }
     throw error;
   });
 
@@ -110,8 +122,9 @@ export async function loadStableMedia(sourceUrl: string, signal?: AbortSignal): 
     promise,
     lastAccessed: Date.now(),
     activeConsumers: 0,
+    bytes: 0,
   });
-  trimMemoryCache();
+  trimMemoryCache(sourceUrl);
   return promise;
 }
 
@@ -124,6 +137,7 @@ export function primeStableMedia(sourceUrl?: string | null): Promise<string> | n
 export function __resetStableMediaCacheForTests() {
   for (const entry of memoryMedia.values()) revokeObjectUrl(entry.objectUrl);
   memoryMedia.clear();
+  memoryMediaBytes = 0;
 }
 
 async function loadStableMediaBlob(sourceUrl: string, signal?: AbortSignal): Promise<Blob> {
@@ -145,13 +159,10 @@ async function loadStableMediaBlob(sourceUrl: string, signal?: AbortSignal): Pro
     const blob = await response.blob();
     return { blob, cacheResponse };
   }, { signal });
-  if (cache) {
+  if (cache && blob.size <= MAX_PERSISTED_BLOB_BYTES) {
     try {
       await cache.put(sourceUrl, cacheResponse);
-      await removeOlderAssetVersions(cache, sourceUrl);
-      const keys = await cache.keys();
-      const staleKeys = keys.slice(0, Math.max(0, keys.length - MAX_PERSISTED_ENTRIES));
-      await Promise.all(staleKeys.map((key) => cache.delete(key)));
+      await pruneMediaCache(cache, sourceUrl);
     } catch {
       // Cache Storage can be unavailable or full; the memory result remains useful.
     }
@@ -159,25 +170,35 @@ async function loadStableMediaBlob(sourceUrl: string, signal?: AbortSignal): Pro
   return blob;
 }
 
-async function removeOlderAssetVersions(cache: Cache, sourceUrl: string) {
-  let current: URL;
+async function pruneMediaCache(cache: Cache, sourceUrl: string) {
+  let current: URL | null = null;
   try {
     current = new URL(sourceUrl, typeof window === "undefined" ? "http://adcraft.local" : window.location.href);
   } catch {
-    return;
+    current = null;
   }
   const keys = await cache.keys();
-  await Promise.all(keys.flatMap((key) => {
-    let candidate: URL;
-    try {
-      candidate = new URL(key.url, current.href);
-    } catch {
-      return [];
+  const toDelete: Request[] = [];
+  const retained: Request[] = [];
+  for (const key of keys) {
+    if (current) {
+      try {
+        const candidate = new URL(key.url, current.href);
+        if (candidate.pathname === current.pathname && candidate.search !== current.search) {
+          toDelete.push(key);
+          continue;
+        }
+      } catch {
+        // Keep unparseable keys in retained list for size pruning.
+      }
     }
-    return candidate.pathname === current.pathname && candidate.search !== current.search
-      ? [cache.delete(key)]
-      : [];
-  }));
+    retained.push(key);
+  }
+  const overflow = Math.max(0, retained.length - MAX_PERSISTED_ENTRIES);
+  if (overflow > 0) toDelete.push(...retained.slice(0, overflow));
+  if (toDelete.length > 0) {
+    await Promise.all(toDelete.map((key) => cache.delete(key)));
+  }
 }
 
 async function openMediaCache(): Promise<Cache | null> {
@@ -194,13 +215,16 @@ function touchMemoryEntry(sourceUrl: string, entry: MemoryMediaEntry) {
   memoryMedia.set(sourceUrl, entry);
 }
 
-function trimMemoryCache() {
-  while (memoryMedia.size > MAX_MEMORY_ENTRIES) {
+function trimMemoryCache(protectedKey?: string) {
+  while (memoryMedia.size > MAX_MEMORY_ENTRIES || memoryMediaBytes > MAX_MEMORY_BYTES) {
     const oldest = [...memoryMedia.entries()]
-      .filter(([, entry]) => entry.activeConsumers === 0)
+      .filter(([key, entry]) => (
+        key !== protectedKey && entry.activeConsumers === 0 && entry.promise === null
+      ))
       .sort(([, left], [, right]) => left.lastAccessed - right.lastAccessed)[0];
     if (!oldest) return;
     memoryMedia.delete(oldest[0]);
+    memoryMediaBytes = Math.max(0, memoryMediaBytes - oldest[1].bytes);
     revokeObjectUrl(oldest[1].objectUrl);
   }
 }

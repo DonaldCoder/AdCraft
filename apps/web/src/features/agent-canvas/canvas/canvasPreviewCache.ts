@@ -11,7 +11,18 @@ type CacheEntry = {
   promise?: Promise<void>;
 };
 
+const MAX_PREVIEW_ENTRIES = 200;
 const entries = new Map<string, CacheEntry>();
+
+function setBoundedEntry(key: string, value: CacheEntry): void {
+  entries.delete(key);
+  entries.set(key, value);
+  while (entries.size > MAX_PREVIEW_ENTRIES) {
+    const oldestKey = entries.keys().next().value;
+    if (oldestKey === undefined) break;
+    entries.delete(oldestKey);
+  }
+}
 
 /**
  * Preview URLs are version-pinned by mediaPreview.ts. Keeping the complete URL
@@ -35,7 +46,7 @@ export function preloadCanvasPreview(url: string, cacheKey = canvasPreviewCacheK
   if (existing?.status === "loading" && existing.promise) return existing.promise;
 
   if (typeof Image === "undefined") {
-    entries.set(cacheKey, { status: "ready" });
+    setBoundedEntry(cacheKey, { status: "ready" });
     return Promise.resolve();
   }
 
@@ -49,14 +60,14 @@ export function preloadCanvasPreview(url: string, cacheKey = canvasPreviewCacheK
     if (decode) void decode.then(resolve, reject);
   }).then(
     () => {
-      entries.set(cacheKey, { status: "ready" });
+      setBoundedEntry(cacheKey, { status: "ready" });
     },
     (error: unknown) => {
-      entries.set(cacheKey, { status: "error" });
+      setBoundedEntry(cacheKey, { status: "error" });
       throw error;
     },
   );
-  entries.set(cacheKey, { status: "loading", promise });
+  setBoundedEntry(cacheKey, { status: "loading", promise });
   return promise;
 }
 

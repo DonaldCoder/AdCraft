@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -176,5 +177,36 @@ describe("AgentCanvasVideoPreviewDialog", () => {
       }
       launchControl.remove();
     }
+  });
+
+  it("keeps video src intact across StrictMode and parent re-renders, clearing only on unmount", () => {
+    const asset = makeVideoAsset();
+    const view = render(
+      <StrictMode>
+        <AgentCanvasVideoPreviewDialog
+          asset={asset}
+          title="Campaign video"
+          onClose={vi.fn()}
+        />
+      </StrictMode>,
+    );
+
+    const player = screen.getByLabelText("Campaign video player") as HTMLVideoElement;
+    expect(player.getAttribute("preload")).toBe("metadata");
+    expect(player.getAttribute("src")).toBe("/media/campaign-cut.mp4");
+
+    view.rerender(
+      <StrictMode>
+        <AgentCanvasVideoPreviewDialog
+          asset={asset}
+          title="Campaign video"
+          onClose={vi.fn()}
+        />
+      </StrictMode>,
+    );
+    expect(player.getAttribute("src")).toBe("/media/campaign-cut.mp4");
+
+    view.unmount();
+    expect(player.getAttribute("src")).toBeNull();
   });
 });

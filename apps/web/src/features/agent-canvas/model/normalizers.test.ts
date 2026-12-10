@@ -4546,4 +4546,47 @@ describe("normalizeCanvasEditingExportImportResponseV2", () => {
       asset: { asset_id: "asset-export", media_type: "video" },
     });
   });
+
+  it("normalizes public proposal options with creative_method_id and creative_method_version", () => {
+    const proposal = normalizeConceptProposalV2({
+      proposal_id: "proposal-creative-method",
+      workflow_id: "workflow-1",
+      turn_id: "turn-1",
+      video_skill_run_id: null,
+      topic_id: "topic-product",
+      creative_direction_snapshot_id: null,
+      proposal_revision: 1,
+      source_proposal_id: null,
+      proposal_kind: "product",
+      capability_id: "product_design",
+      capability_display_name: "Product Designer",
+      options: [
+        {
+          option_id: "opt-1",
+          title: "Warm cinema",
+          public_summary: "Golden hour lifestyle film",
+          creative_method_id: "method-warm-cinema",
+          creative_method_version: "v2",
+        },
+      ],
+      proposed_references: [],
+      target_node_id: null,
+      target_node_revision: null,
+      proposal_purpose: "Define the product direction.",
+      availability: "open",
+      application_count: 0,
+      latest_application: null,
+      materialization: null,
+      guidance_session_id: "guidance-1",
+      guidance_session_revision: 1,
+      actions: [],
+      created_at: "2026-08-05T09:00:00Z",
+      updated_at: "2026-08-05T09:00:00Z",
+    });
+    expect(proposal.options[0]).toMatchObject({
+      option_id: "opt-1",
+      creative_method_id: "method-warm-cinema",
+      creative_method_version: "v2",
+    });
+  });
 });

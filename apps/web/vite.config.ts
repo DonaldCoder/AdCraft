@@ -57,6 +57,7 @@ function configureAgentIconCache() {
 export default defineConfig({
   plugins: [react(), tailwindcss(), configureAgentIconCache(), agentRoleRetryPlugin()],
   resolve: {
+    dedupe: ["react", "react-dom"],
     alias: {
       "@/stores/agent-store": fileURLToPath(new URL("./cutia/adapters/agent-store.ts", import.meta.url)),
       "@/lib/tts/service": fileURLToPath(new URL("./cutia/adapters/tts.ts", import.meta.url)),
@@ -67,6 +68,9 @@ export default defineConfig({
       "@cutia/ui/icons": fileURLToPath(new URL("./vendor/cutia/ui/icons/index.tsx", import.meta.url)),
       "@": fileURLToPath(new URL("./vendor/cutia/src", import.meta.url)),
     },
+  },
+  optimizeDeps: {
+    include: ["react", "react-dom/client", "react-router-dom"],
   },
   build: {
     rollupOptions: {

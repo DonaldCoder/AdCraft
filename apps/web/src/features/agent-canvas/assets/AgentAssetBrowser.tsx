@@ -79,6 +79,17 @@ function AssetPreview({ item }: { item: AgentAssetBrowserItem }) {
       />
     );
   }
+  if (item.mediaType === "video" && item.previewUrl) {
+    return (
+      <StableMediaPreview
+        className="agent-asset-card__media"
+        src={item.previewUrl}
+        alt=""
+        loading="lazy"
+        decoding="async"
+      />
+    );
+  }
   if (item.mediaType === "video" && item.mediaUrl) {
     return (
       <video
@@ -87,7 +98,7 @@ function AssetPreview({ item }: { item: AgentAssetBrowserItem }) {
         poster={item.previewUrl ?? undefined}
         muted
         playsInline
-        preload="metadata"
+        preload="none"
         aria-label={`${item.displayName} preview`}
       />
     );

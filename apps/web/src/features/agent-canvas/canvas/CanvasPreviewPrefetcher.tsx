@@ -34,6 +34,7 @@ export const CanvasPreviewPrefetcher = forwardRef<CanvasPreviewPrefetchHandle, C
     const frameRef = useRef<number | null>(null);
     const nodesRef = useRef(nodes);
     nodesRef.current = nodes;
+    const lastCandidatesSignatureRef = useRef<string | null>(null);
 
     if (!schedulerRef.current) schedulerRef.current = createCanvasPreviewPrefetchScheduler();
 
@@ -68,6 +69,15 @@ export const CanvasPreviewPrefetcher = forwardRef<CanvasPreviewPrefetchHandle, C
     }), [schedule]);
 
     useEffect(() => {
+      const signature = nodes
+        .filter((node) => node.data.node.node_type === "image" || node.data.node.node_type === "video")
+        .map((node) => {
+          const asset = node.data.asset as { asset_id?: string | null; version_id?: string | null } | null | undefined;
+          return `${node.id}:${Math.round(node.position.x)},${Math.round(node.position.y)}:${asset?.asset_id ?? ""}:${asset?.version_id ?? ""}`;
+        })
+        .join("|");
+      if (lastCandidatesSignatureRef.current === signature) return undefined;
+      lastCandidatesSignatureRef.current = signature;
       schedule();
       return () => {
         if (frameRef.current !== null) {

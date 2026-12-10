@@ -185,6 +185,11 @@ export function useNodePromptAutosave({
   useEffect(() => {
     const session = activeSessionRef.current;
     if (!session) return undefined;
+    for (const [id, candidate] of sessionsRef.current.entries()) {
+      if (id !== nodeId && !candidate.localEdited && !candidate.flushPromise && candidate.timer === null) {
+        sessionsRef.current.delete(id);
+      }
+    }
     setLastSavedValue(session.persistedValue);
     setStatus("clean");
     return () => {

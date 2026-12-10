@@ -2594,6 +2594,8 @@ export interface CapabilityProposalOptionV2 {
   public_summary: string;
   /** Backend public projections may omit this private field; normalizers fill it with []. */
   key_decisions: string[];
+  creative_method_id?: string | null;
+  creative_method_version?: string | null;
 }
 
 export type ProposalMaterializationStatusV2 = "queued" | "working" | "failed" | "completed";

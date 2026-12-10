@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { HealthContext, type ApiConfigSummary, type HealthContextValue } from "./HealthContext";
+import { browserStorageWarning } from "../storage/browserStorage";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "/api/v1").replace(/\/+$/, "");
 const HYBRID_STORAGE_ERROR_EVENT = "hybrid-storage:error";
@@ -30,7 +31,7 @@ export function HealthProvider({ children }: { children: ReactNode }) {
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [apiMessage, setApiMessage] = useState("Checking FastAPI...");
   const [apiConfig, setApiConfig] = useState<ApiConfigSummary | null>(null);
-  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(() => browserStorageWarning());
 
   const startNewProject = useCallback(async () => {
     const { resetNewProjectStorage } = await import("./startNewProject");
